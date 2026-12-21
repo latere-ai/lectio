@@ -98,6 +98,9 @@ func (b *Backend) log() *slog.Logger {
 	return slog.Default()
 }
 
+// filing bounds how long a stored object waits for its row.
+const filing = time.Minute
+
 // PutFile writes the bytes to the object store and then the file's row. The
 // same bytes are one file per owner: when the owner has them, nothing is
 // stored, and the file is kept for the retention of this upload from now.
@@ -120,12 +123,29 @@ func (b *Backend) PutFile(ctx context.Context, f store.File) (store.File, bool, 
 	if err := b.Objects.Put(ctx, key, f.Data, f.MediaType); err != nil {
 		return store.File{}, false, fmt.Errorf("durable: storing the file: %w", err)
 	}
+	// The object is there, so its row is written, or the object removed,
+	// whether or not the caller still waits.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), filing)
+	defer cancel()
 	row, created, err := b.Store.InsertFile(ctx, postgres.File{
 		ID: f.ID, Owner: f.Owner, Name: f.Name, Size: f.Size, SHA256: f.SHA256, MediaType: f.MediaType, Key: key,
 		Retention: f.Retention,
 	})
+	if err != nil {
+		// The row may be written and only the answer lost. The object is
+		// removed when the row is known not to name it, and kept when the
+		// store does not say.
+		have, readErr := b.Store.File(ctx, f.ID)
+		switch {
+		case readErr == nil && have.Key == key:
+			return viewFile(have), true, nil
+		case readErr != nil && fault.CodeOf(readErr) != fault.FileNotFound:
+			b.log().WarnContext(ctx, "an object is kept whose row could not be read", "key", key, "error", readErr)
+			return store.File{}, false, err
+		}
+	}
 	if err != nil || !created {
-		// The row was not written, so nothing names the object.
+		// No row names the object.
 		if rmErr := b.Objects.Delete(ctx, key); rmErr != nil {
 			b.log().WarnContext(ctx, "an object nothing names was left behind", "key", key, "error", rmErr)
 		}

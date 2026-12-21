@@ -18,6 +18,8 @@ refused before it is pushed.
   columns. A span that would take it past them is dropped, and its cell stays.
 - Reading the document or the blocks of a failed parse with `pages` answers
   `invalid_pages` when the parse has no pages, and not a dropped connection.
+- An upload whose record was written, but whose confirmation from the database
+  was lost, keeps its bytes and is answered with the file.
 
 ## v0.11.1 - 2026-12-11
 
