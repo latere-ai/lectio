@@ -406,6 +406,25 @@ func TestAWindowIsNotHeldToWhatAnotherMayHold(t *testing.T) {
 	}
 }
 
+// TestTheWorkOfAMergeGrowsWithItsItems: twice the windows take about twice
+// the work, however many items came before.
+func TestTheWorkOfAMergeGrowsWithItsItems(t *testing.T) {
+	work := func(windows int) float64 {
+		parts := make([]Part, windows)
+		for w := range parts {
+			items := make([]string, 40)
+			for i := range items {
+				items[i] = fmt.Sprintf(`{"text":"item %d of %d","amount":%d}`, i, w, w*1000+i)
+			}
+			parts[w] = Part{Data: jsontext.Value(`{"items":[` + strings.Join(items, ",") + `]}`)}
+		}
+		return testing.AllocsPerRun(1, func() { Merge(parts) })
+	}
+	if few, many := work(8), work(16); many > 2.5*few {
+		t.Fatalf("8 windows take %.0f allocations and 16 take %.0f", few, many)
+	}
+}
+
 // TestWindowsAreMergedByAMechanicalRule: objects merge member by member,
 // lists are joined with a value that is already there left out, and of 2
 // other values the first that is not null stands. A citation follows its
@@ -438,6 +457,12 @@ func TestWindowsAreMergedByAMechanicalRule(t *testing.T) {
 	}
 	if len(got.Citations) != 11 {
 		t.Fatalf("the merged object cites %v", got.Citations)
+	}
+	// A list that names a value twice in one part keeps both, and what
+	// follows joins the first.
+	twice := Merge([]Part{{Data: jsontext.Value(`{"n":[1,2,1]}`)}, {Data: jsontext.Value(`{"n":[1,3,3]}`), Citations: map[string][]string{"/n/0": {"2.1"}}}})
+	if string(twice.Data) != `{"n":[1,2,1,3]}` || !slices.Equal(twice.Citations["/n/0"], []string{"2.1"}) || len(twice.Citations) != 1 {
+		t.Fatalf("a value named twice: %s %v", twice.Data, twice.Citations)
 	}
 	if none := Merge(nil); string(none.Data) != `{}` || none.Citations != nil {
 		t.Fatalf("no part merges to %s, %v", none.Data, none.Citations)

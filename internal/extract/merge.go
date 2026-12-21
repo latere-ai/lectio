@@ -39,7 +39,7 @@ type Result struct {
 // The rule has known weaknesses, a value a later page states differently
 // among them, so a result says how many windows it was merged from.
 func Merge(parts []Part) Result {
-	m := merger{citations: map[string][]string{}}
+	m := merger{citations: map[string][]string{}, places: map[string]map[string]int{}}
 	var data any
 	for _, part := range parts {
 		value, err := jsontree.Read(jsontext.NewDecoder(bytes.NewReader(part.Data), foreignJSON))
@@ -64,6 +64,10 @@ func Merge(parts []Part) Result {
 type merger struct {
 	citations map[string][]string
 	from      map[string][]string
+
+	// places holds, for each list that was joined to, where the item of
+	// each encoded form stands in it.
+	places map[string]map[string]int
 }
 
 // merge joins a value of a part, at the pointer from, into the value that
@@ -94,11 +98,21 @@ func (m *merger) merge(have, add any, to, from string) any {
 			return have
 		}
 		m.cite(to, m.from[from])
+		places := m.places[to]
+		if places == nil {
+			places = map[string]int{}
+			for i, item := range slices.Backward(have) {
+				places[string(encode(item))] = i
+			}
+			m.places[to] = places
+		}
 		for i, item := range list {
-			at := slices.IndexFunc(have, func(there any) bool { return same(there, item) })
-			if at < 0 {
+			form := string(encode(item))
+			at, there := places[form]
+			if !there {
 				at = len(have)
 				have = append(have, item)
+				places[form] = at
 			}
 			// The item's citations, and those of everything inside it,
 			// follow it to its place.

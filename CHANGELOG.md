@@ -38,6 +38,9 @@ refused before it is pushed.
   again.
 - Canceling a parse no longer fails a page of another parse that was waiting
   for the same file to be fetched.
+- Joining the lists of a long extraction takes time in step with the number of
+  items. A document of 32 windows with 300 items each could hold a worker for
+  close to a minute.
 
 ## v0.11.1 - 2026-12-11
 

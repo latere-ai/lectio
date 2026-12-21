@@ -101,8 +101,8 @@ func BenchmarkJSONExtractionReplyDecode(b *testing.B) {
 // windows of one long document: each part is decoded, merged and the
 // result encoded again.
 func BenchmarkJSONExtractionWindowsMerge(b *testing.B) {
-	// The join compares every item with those before it, so a reply of
-	// 200 KB is not one window of a real extraction; small and medium are.
+	// A reply of 200 KB is not one window of a real extraction; small and
+	// medium are.
 	for _, size := range []struct {
 		name  string
 		lines int
