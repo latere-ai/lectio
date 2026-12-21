@@ -546,6 +546,27 @@ func TestAFailedPageFailsTheParseUnlessAllowed(t *testing.T) {
 	}
 }
 
+// A parse that ended before its pages were counted has a document with
+// nothing in it, and no page a selection could name.
+func TestAFailedParseHasNoPagesToSelect(t *testing.T) {
+	e := serve(t, nil)
+	p := e.parsed(e.upload("broken.docx", []byte("PK\x03\x04 this is no archive")), "")
+	if p["state"] != "failed" || at(p, "error", "code") != "document_corrupt" {
+		t.Fatalf("the parse: %v", p)
+	}
+	at := "/parses/" + p["id"].(string)
+	for _, format := range []string{"markdown", "text"} {
+		if got := e.do("GET", at+"/document?format="+format, nil); got.status != http.StatusOK || len(got.body) != 0 {
+			t.Errorf("the document as %s: %d %s", format, got.status, got.body)
+		}
+	}
+	for _, read := range []string{"/document?format=markdown&pages=1", "/document?format=text&pages=1", "/blocks?pages=1"} {
+		if got := e.do("GET", at+read, nil); got.status != http.StatusBadRequest || got.code(t) != "invalid_pages" {
+			t.Errorf("%s: %d %s", read, got.status, got.body)
+		}
+	}
+}
+
 func TestADocumentIsRenderedAsItIsRead(t *testing.T) {
 	e := serve(t, nil)
 	pid := e.parsed(e.upload("scan.tiff", testfixtures.Read(t, testfixtures.MultiTIFF)), "")["id"].(string)

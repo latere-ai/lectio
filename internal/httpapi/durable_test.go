@@ -180,6 +180,7 @@ func TestTheContractHoldsOverTheDurableBackend(t *testing.T) {
 		{"a submit can be held until the parse ends", TestASubmitCanBeHeldUntilTheParseEnds},
 		{"a failed page fails the parse unless allowed", TestAFailedPageFailsTheParseUnlessAllowed},
 		{"a document is rendered as it is read", TestADocumentIsRenderedAsItIsRead},
+		{"a failed parse has no pages to select", TestAFailedParseHasNoPagesToSelect},
 		{"a submit is checked against the contract", TestASubmitIsCheckedAgainstTheContract},
 		{"a submit is safe to repeat with a key", TestASubmitIsSafeToRepeatWithAKey},
 		{"parses are listed newest first", TestParsesAreListedNewestFirst},

@@ -40,6 +40,24 @@ func oneOf(r *http.Request, name string, values ...string) (string, error) {
 	return got, nil
 }
 
+// pageSelection reads which pages of a parse the pages parameter names. Nil is
+// every page. A parse that ended before its pages were counted has none to
+// select from.
+func pageSelection(r *http.Request, p store.Parse) ([]int, error) {
+	selection := r.URL.Query().Get("pages")
+	if selection == "" {
+		return nil, nil
+	}
+	total := 0
+	switch {
+	case p.Manifest != nil:
+		total = p.Manifest.PagesTotal
+	case !p.Terminal():
+		return nil, fault.New(fault.DocumentNotReady, "parse %s has not counted its pages yet", p.ID)
+	}
+	return pages.Select(selection, total)
+}
+
 // assembled returns a parse, its document, and its pages, once the parse
 // has assembled them.
 func (s *Server) assembled(r *http.Request, c call) (store.Parse, document.Document, []document.Page, error) {
@@ -87,10 +105,8 @@ func (s *Server) getDocument(w http.ResponseWriter, r *http.Request, c call) err
 		httpjson.Write(w, http.StatusOK, doc)
 		return nil
 	}
-	if selection := r.URL.Query().Get("pages"); selection != "" {
-		if view.Pages, err = pages.Select(selection, p.Manifest.PagesTotal); err != nil {
-			return err
-		}
+	if view.Pages, err = pageSelection(r, p); err != nil {
+		return err
 	}
 
 	// The rendering is built before the first byte is sent, so a failure
@@ -237,14 +253,9 @@ func (s *Server) listBlocks(w http.ResponseWriter, r *http.Request, c call) erro
 	if err != nil {
 		return err
 	}
-	var only []int
-	if selection := r.URL.Query().Get("pages"); selection != "" {
-		if p.Manifest == nil {
-			return fault.New(fault.DocumentNotReady, "parse %s has not counted its pages yet", p.ID)
-		}
-		if only, err = pages.Select(selection, p.Manifest.PagesTotal); err != nil {
-			return err
-		}
+	only, err := pageSelection(r, p)
+	if err != nil {
+		return err
 	}
 
 	read, err := s.Backend.Pages(r.Context(), p)

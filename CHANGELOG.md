@@ -16,6 +16,8 @@ refused before it is pushed.
 - A large table with few cells is written as Markdown one row at a time.
 - A table a reader returns as markup has at most 65,536 positions, rows times
   columns. A span that would take it past them is dropped, and its cell stays.
+- Reading the document or the blocks of a failed parse with `pages` answers
+  `invalid_pages` when the parse has no pages, and not a dropped connection.
 
 ## v0.11.1 - 2026-12-11
 
