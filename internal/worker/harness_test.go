@@ -307,7 +307,11 @@ func (c *counting) Get(ctx context.Context, key string) ([]byte, string, error) 
 	c.gets[key]++
 	c.mu.Unlock()
 	if c.hold != nil {
-		<-c.hold
+		select {
+		case <-c.hold:
+		case <-ctx.Done():
+			return nil, "", ctx.Err()
+		}
 	}
 	return c.Store.Get(ctx, key)
 }

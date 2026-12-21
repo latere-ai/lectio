@@ -36,6 +36,8 @@ refused before it is pushed.
 - A field that is asked again right after it was stopped is extracted once.
   Its first run could end the second one, which was then paid for and run
   again.
+- Canceling a parse no longer fails a page of another parse that was waiting
+  for the same file to be fetched.
 
 ## v0.11.1 - 2026-12-11
 

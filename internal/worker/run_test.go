@@ -626,4 +626,25 @@ func TestTheCacheHoldsWorkingCopiesWithinItsBound(t *testing.T) {
 	if err := <-results; err != nil || slow.gets["a"] != 1 {
 		t.Fatalf("the fetch ended %v after %d fetches", err, slow.gets["a"])
 	}
+
+	// When the page that fetches is told to stop, the one that waits
+	// fetches the copy itself.
+	slow = &counting{Store: store.Store, gets: map[string]int{}, hold: make(chan struct{})}
+	fetches := func() int { slow.mu.Lock(); defer slow.mu.Unlock(); return slow.gets["a"] }
+	shared = newCache(1000)
+	fetching, cancel := context.WithCancel(ctx)
+	first := make(chan error, 1)
+	go func() { _, err := shared.get(fetching, slow, "a"); first <- err }()
+	eventually(t, "the fetch began", func() bool { return fetches() == 1 })
+	go func() { _, err := shared.get(ctx, slow, "a"); results <- err }()
+	eventually(t, "the other page waits", func() bool { shared.mu.Lock(); defer shared.mu.Unlock(); return shared.tick == 2 })
+	cancel()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Fatalf("the page that was told to stop got %v", err)
+	}
+	eventually(t, "the page that waited fetches", func() bool { return fetches() == 2 || len(results) > 0 })
+	close(slow.hold)
+	if err := <-results; err != nil || fetches() != 2 {
+		t.Fatalf("the page that waited got %v after %d fetches", err, fetches())
+	}
 }

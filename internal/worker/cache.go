@@ -32,6 +32,9 @@ type entry struct {
 	data  []byte
 	err   error
 	used  int64
+	// stopped says the fetch failed because the page that made it was told
+	// to stop, which says nothing about the object.
+	stopped bool
 }
 
 func newCache(maxBytes int64) *cache {
@@ -39,7 +42,8 @@ func newCache(maxBytes int64) *cache {
 }
 
 // get returns the object under key, from the cache or from the store. Two
-// pages that ask for one key at once make one fetch.
+// pages that ask for one key at once make one fetch, and when the page that
+// makes it is told to stop, one that waits fetches again.
 func (c *cache) get(ctx context.Context, store blob.Store, key string) ([]byte, error) {
 	c.mu.Lock()
 	c.tick++
@@ -49,6 +53,9 @@ func (c *cache) get(ctx context.Context, store blob.Store, key string) ([]byte, 
 		c.mu.Unlock()
 		select {
 		case <-e.ready:
+			if e.stopped && ctx.Err() == nil {
+				return c.get(ctx, store, key)
+			}
 			return e.data, e.err
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -63,6 +70,7 @@ func (c *cache) get(ctx context.Context, store blob.Store, key string) ([]byte, 
 	if e.err != nil {
 		// A fetch that failed is not kept: the next page asks again.
 		delete(c.entries, key)
+		e.stopped = ctx.Err() != nil
 	} else {
 		c.size += int64(len(e.data))
 		c.evict(key)
