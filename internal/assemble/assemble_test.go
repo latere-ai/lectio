@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -310,6 +311,27 @@ func TestMarkdownBlocks(t *testing.T) {
 		if got := markdownBlock(tc.block, nil, tc.tables); got != tc.want {
 			t.Errorf("%s:\n got %q\nwant %q", name, got, tc.want)
 		}
+	}
+}
+
+// A table says how large it is and may hold few cells. Its Markdown costs
+// what is written and never a position that is held for each of them. The
+// cells may come in any order.
+func TestATableOfFewCellsIsWrittenARowAtATime(t *testing.T) {
+	const side = 2000
+	wide := &document.Table{Rows: side, Cols: side, Cells: []document.Cell{{Row: side - 1, Col: 1, Text: "last"}, {Row: 0, Col: 0, Text: "first"}}}
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	got := markdownBlock(document.Block{Kind: document.KindTable, Table: wide}, nil, TablesMarkdown)
+	runtime.ReadMemStats(&after)
+
+	lines := strings.Split(got, "\n")
+	if len(lines) != side+1 || !strings.HasPrefix(lines[0], "| first |  |") || !strings.HasPrefix(lines[side], "|  | last |") || strings.Count(got, "|") != (side+1)*(side+1) {
+		t.Fatalf("%d lines, the first %.20q and the last %.20q", len(lines), lines[0], lines[len(lines)-1])
+	}
+	if spent, most := after.TotalAlloc-before.TotalAlloc, uint64(8*len(got)); spent > most {
+		t.Fatalf("%d bytes allocated to write %d, over %d", spent, len(got), most)
 	}
 }
 

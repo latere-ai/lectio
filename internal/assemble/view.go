@@ -161,21 +161,22 @@ func markdownTable(b document.Block, tables string) string {
 		return t.HTML
 	}
 
-	grid := make([][]string, t.Rows)
-	for i := range grid {
-		grid[i] = make([]string, t.Cols)
-	}
-	for _, c := range t.Cells {
-		if c.Row < t.Rows && c.Col < t.Cols {
-			grid[c.Row][c.Col] = strings.ReplaceAll(oneLine(c.Text), "|", `\|`)
-		}
-	}
+	// One row is held at a time: a table may name a size far past the
+	// cells it holds.
+	cells := slices.SortedStableFunc(slices.Values(t.Cells), func(a, b document.Cell) int { return cmp.Compare(a.Row, b.Row) })
+	line := make([]string, t.Cols)
 	var out strings.Builder
-	for i, row := range grid {
+	for row := range t.Rows {
+		clear(line)
+		for ; len(cells) > 0 && cells[0].Row <= row; cells = cells[1:] {
+			if c := cells[0]; c.Col < t.Cols {
+				line[c.Col] = strings.ReplaceAll(oneLine(c.Text), "|", `\|`)
+			}
+		}
 		out.WriteString("| ")
-		out.WriteString(strings.Join(row, " | "))
+		out.WriteString(strings.Join(line, " | "))
 		out.WriteString(" |\n")
-		if i == 0 {
+		if row == 0 {
 			out.WriteString("|")
 			out.WriteString(strings.Repeat(" --- |", t.Cols))
 			out.WriteString("\n")
