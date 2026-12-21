@@ -12,6 +12,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -60,19 +62,19 @@ func Pages(ctx context.Context, data []byte, mediaType string, maxPages int) ([]
 		return nil, fault.New(fault.DocumentCorrupt, "the file is not UTF-8 text")
 	}
 	var blocks []document.Block
+	var err error
 	switch mediaType {
 	case TypeText:
-		blocks = paragraphs(string(data))
+		blocks, err = paragraphs(string(data), limits)
 	case TypeMarkdown:
-		blocks = markdown(string(data))
+		blocks, err = markdown(string(data), limits)
 	case TypeCSV:
-		table, err := delimited(data)
-		if err != nil {
-			return nil, err
-		}
-		blocks = table
+		blocks, err = delimited(data, limits)
 	default:
-		return nil, fault.New(fault.UnsupportedMediaType, "%s is not read natively", mediaType)
+		err = fault.New(fault.UnsupportedMediaType, "%s is not read natively", mediaType)
+	}
+	if err != nil {
+		return nil, err
 	}
 	return []document.Page{{
 		Number: 1, State: document.PageSucceeded, Source: document.SourceNative,
@@ -83,48 +85,60 @@ func Pages(ctx context.Context, data []byte, mediaType string, maxPages int) ([]
 
 // paragraphs splits plain text at blank lines. Each run of lines is a block
 // of text.
-func paragraphs(s string) []document.Block {
+func paragraphs(s string, b bounds) ([]document.Block, error) {
 	var out []document.Block
 	for part := range strings.SplitSeq(strings.ReplaceAll(s, "\r\n", "\n"), "\n\n") {
 		if text := strings.TrimSpace(part); text != "" {
-			out = append(out, document.Block{Kind: document.KindText, Text: text})
+			if out = append(out, document.Block{Kind: document.KindText, Text: text}); len(out) > b.blocks {
+				return nil, tooManyBlocks(b)
+			}
 		}
 	}
-	return out
+	return out, nil
 }
 
 // markdown reads the block structure Markdown states outright: headings by
 // their marks, list items, fenced code, and paragraphs. It is not a full
 // Markdown parser; what it does not recognize is text, which loses no
 // content.
-func markdown(s string) []document.Block {
+func markdown(s string, b bounds) ([]document.Block, error) {
 	var out []document.Block
-	var para, code []string
+	// The lines of the open paragraph and of the open fence, each ended by
+	// a newline. They are kept as text, since a list of short lines costs
+	// many times their bytes.
+	var para, code strings.Builder
 	inCode := false
 
 	flush := func() {
-		if text := strings.TrimSpace(strings.Join(para, "\n")); text != "" {
+		if text := strings.TrimSpace(para.String()); text != "" {
 			out = append(out, document.Block{Kind: document.KindText, Text: text})
 		}
-		para = nil
+		para.Reset()
+	}
+	fence := func() {
+		out = append(out, document.Block{Kind: document.KindCode, Text: strings.TrimSuffix(code.String(), "\n")})
+		code.Reset()
 	}
 
 	lines := bufio.NewScanner(strings.NewReader(s))
 	lines.Buffer(make([]byte, 0, 64<<10), len(s)+1)
 	for lines.Scan() {
+		if len(out) > b.blocks {
+			return nil, tooManyBlocks(b)
+		}
 		line := strings.TrimRight(lines.Text(), "\r")
 		trimmed := strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(trimmed, "```"):
 			if inCode {
-				out = append(out, document.Block{Kind: document.KindCode, Text: strings.Join(code, "\n")})
-				code = nil
+				fence()
 			} else {
 				flush()
 			}
 			inCode = !inCode
 		case inCode:
-			code = append(code, line)
+			code.WriteString(line)
+			code.WriteByte('\n')
 		case trimmed == "":
 			flush()
 		case headingLevel(trimmed) > 0:
@@ -139,15 +153,18 @@ func markdown(s string) []document.Block {
 			flush()
 			out = append(out, document.Block{Kind: document.KindListItem, Text: listItem(trimmed)})
 		default:
-			para = append(para, trimmed)
+			para.WriteString(trimmed)
+			para.WriteByte('\n')
 		}
 	}
 	if inCode {
 		// A fence that never closes still holds its lines.
-		out = append(out, document.Block{Kind: document.KindCode, Text: strings.Join(code, "\n")})
+		fence()
 	}
-	flush()
-	return out
+	if flush(); len(out) > b.blocks {
+		return nil, tooManyBlocks(b)
+	}
+	return out, nil
 }
 
 // headingLevel returns 1 to 6 for a line that opens with that many number
@@ -182,25 +199,57 @@ func listItem(line string) string {
 	return strings.TrimSpace(rest)
 }
 
-// delimited reads a delimited table into one table block.
-func delimited(data []byte) ([]document.Block, error) {
-	r := csv.NewReader(bytes.NewReader(data))
+// errCommas is what a commas returns past its bound.
+var errCommas = errors.New("a record is over its bound")
+
+// commas is a table's bytes on their way to the CSV reader. It fails once
+// more than max commas passed since n was last cleared. The reader returns
+// a record whole, at many bytes a field, so a record is held to the commas
+// it can be split at.
+type commas struct {
+	r      io.Reader
+	max, n int64
+}
+
+func (c *commas) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if c.n += int64(bytes.Count(p[:n], []byte(","))); c.n > c.max {
+		return 0, errCommas
+	}
+	return n, err
+}
+
+// delimited reads a delimited table into one table block. The table is
+// counted as its rows times its longest one, which is what a view that
+// writes every position of it costs.
+func delimited(data []byte, b bounds) ([]document.Block, error) {
+	src := &commas{r: bytes.NewReader(data), max: b.cells}
+	r := csv.NewReader(src)
 	r.FieldsPerRecord = -1
 	r.LazyQuotes = true
-	records, err := r.ReadAll()
-	if err != nil {
-		return nil, fault.Wrap(fault.DocumentCorrupt, err, "the table could not be read")
-	}
-	if len(records) == 0 {
-		return nil, nil
-	}
 	var cells []document.Cell
-	cols := 0
-	for row, record := range records {
-		cols = max(cols, len(record))
-		for col, value := range record {
-			cells = append(cells, document.Cell{Row: row, Col: col, Text: value})
+	rows, cols := 0, 0
+	for {
+		record, err := r.Read()
+		switch {
+		case errors.Is(err, io.EOF):
+			if rows == 0 {
+				return nil, nil
+			}
+			return []document.Block{tableOf(rows, cols, cells)}, nil
+		case errors.Is(err, errCommas):
+			return nil, tooManyCells(b)
+		case err != nil:
+			return nil, fault.Wrap(fault.DocumentCorrupt, err, "the table could not be read")
 		}
+		src.n = 0
+		cols = max(cols, len(record))
+		if int64(rows+1)*int64(cols) > b.cells {
+			return nil, tooManyCells(b)
+		}
+		for col, value := range record {
+			cells = append(cells, document.Cell{Row: rows, Col: col, Text: value})
+		}
+		rows++
 	}
-	return []document.Block{tableOf(len(records), cols, cells)}, nil
 }

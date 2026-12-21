@@ -128,6 +128,61 @@ func TestDelimited(t *testing.T) {
 	}
 }
 
+// A text, a Markdown and a CSV file are held to the counts every file is
+// held to, and are refused as the count passes the bound, so what is held
+// by then is bounded too.
+func TestAPlainFileIsHeldToItsBounds(t *testing.T) {
+	blocks, cells := limits.blocks, int(limits.cells)
+	for name, tc := range map[string]struct {
+		data, mediaType, says string
+	}{
+		"paragraphs":             {strings.Repeat("a\n\n", 4*blocks), TypeText, "blocks"},
+		"headings":               {strings.Repeat("# a\n", 4*blocks), TypeMarkdown, "blocks"},
+		"list items":             {strings.Repeat("- a\n", 4*blocks), TypeMarkdown, "blocks"},
+		"cells":                  {strings.Repeat(strings.Repeat(",", 1023)+"\n", 4*cells/1024), TypeCSV, "cells"},
+		"cells of one row":       {strings.Repeat(",", 8*cells), TypeCSV, "cells"},
+		"cells of a long record": {strings.Repeat(strings.Repeat(",", cells/2)+"\"\n\"", 16), TypeCSV, "cells"},
+		"rows by columns":        {strings.Repeat(",", 2047) + "\n" + strings.Repeat("a\n", 2047), TypeCSV, "cells"},
+	} {
+		var err error
+		spent := allocated(func() { _, err = Pages(context.Background(), []byte(tc.data), tc.mediaType, 0) })
+		if fault.CodeOf(err) != fault.FileTooLarge || !strings.Contains(fault.DetailOf(err), tc.says) {
+			t.Errorf("%s: err = %v, want %s that says %q", name, err, fault.FileTooLarge, tc.says)
+		}
+		if most := uint64(640 << 20); spent > most {
+			t.Errorf("%s: %d MiB allocated before the file was refused, over %d", name, spent>>20, most>>20)
+		}
+	}
+
+	// A file at the bound is read whole.
+	if p := read(t, strings.Repeat(strings.Repeat(",", 1023)+"\n", cells/1024), TypeCSV); len(p.Blocks[0].Table.Cells) != cells {
+		t.Errorf("%d cells of a table at the bound, want %d", len(p.Blocks[0].Table.Cells), cells)
+	}
+	if p := read(t, strings.Repeat("a\n\n", blocks), TypeText); len(p.Blocks) != blocks {
+		t.Errorf("%d blocks of a text at the bound, want %d", len(p.Blocks), blocks)
+	}
+}
+
+// The lines of one block cost what their bytes cost: a fence of blank lines
+// and a paragraph of short lines are each one block of their own text.
+func TestABlockOfManyLinesCostsItsBytes(t *testing.T) {
+	const lines = 4 << 20
+	for name, tc := range map[string]struct{ data, want string }{
+		"a fence":     {"```\n" + strings.Repeat("\n", lines) + "```\n", strings.Repeat("\n", lines-1)},
+		"a paragraph": {strings.Repeat("a\n", lines), strings.Repeat("a\n", lines-1) + "a"},
+	} {
+		var pages []document.Page
+		var err error
+		spent := allocated(func() { pages, err = Pages(context.Background(), []byte(tc.data), TypeMarkdown, 0) })
+		if err != nil || len(pages[0].Blocks) != 1 || pages[0].Blocks[0].Text != tc.want {
+			t.Errorf("%s: err = %v, %d blocks", name, err, len(pages[0].Blocks))
+		}
+		if most := uint64(20 * len(tc.data)); spent > most {
+			t.Errorf("%s: %d bytes allocated for a file of %d, over %d", name, spent, len(tc.data), most)
+		}
+	}
+}
+
 func TestFailures(t *testing.T) {
 	for name, tc := range map[string]struct {
 		data, mediaType string

@@ -16,7 +16,8 @@ import (
 	"latere.ai/x/lectio/internal/fault"
 )
 
-// bounds are what a zipped office package is held to. A package is a small
+// bounds are what a file is held to: the counts of cells and blocks hold
+// for every format, and the rest for a zipped office package. A package is a small
 // file that says how large it becomes: its directory says how many parts it
 // has and how far each inflates, and its markup says how deep it nests and
 // how many cells a sheet has. Every such statement is checked against a
@@ -53,7 +54,7 @@ type bounds struct {
 	formats int
 }
 
-// limits are the bounds every package is read under.
+// limits are the bounds every file is read under.
 var limits = bounds{
 	directoryBytes: 4 << 20,
 	entries:        10_000,
@@ -173,12 +174,16 @@ func (p *pkg) read(name, what string) (*markup, error) {
 // charge counts cells and bytes of cell text against the file's bounds.
 func (p *pkg) charge(cells, text int64) error {
 	if p.cells += cells; p.cells > p.b.cells {
-		return fault.New(fault.FileTooLarge, "the tables of the file hold over %d cells", p.b.cells)
+		return tooManyCells(p.b)
 	}
 	if p.text += text; p.text > p.b.textBytes {
 		return fault.New(fault.FileTooLarge, "the cells of the file hold over %d bytes of text", p.b.textBytes)
 	}
 	return nil
+}
+
+func tooManyCells(b bounds) error {
+	return fault.New(fault.FileTooLarge, "the tables of the file hold over %d cells", b.cells)
 }
 
 // runs is a part's bytes on their way to the decoder. It fails when more

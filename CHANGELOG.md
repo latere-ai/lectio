@@ -6,6 +6,12 @@ refused before it is pushed.
 
 ## Unreleased
 
+### Fixed
+
+- **A text, Markdown or CSV file is held to the limits a Word or Excel file
+  already had:** 500,000 blocks, and 1,048,576 cells counted as rows times
+  columns. A file past them fails with `file_too_large`.
+
 ## v0.11.1 - 2026-12-11
 
 ### Changed

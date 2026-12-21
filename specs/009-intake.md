@@ -156,6 +156,12 @@ reading is held to the same bound, because a statement can be false.
 | sheets | `LECTIO_MAX_PAGES`, and never more than the entries | `too_many_pages` |
 | paragraph styles, cell formats | 65,536 | `file_too_large` |
 
+The blocks of a page and the cells of a file are bounded alike in a text,
+a Markdown and a CSV file, and both are counted as the file is read, so
+what is held when it is refused is bounded too. The cells of a CSV file
+are its records times the fields of its longest one, and no record may
+hold more commas than the bound on cells, commas inside quotes included.
+
 A size is `file_too_large` and a file that contradicts itself or its
 format is `document_corrupt`, as for an image and a PDF. 4 points make
 the bounds hold:
