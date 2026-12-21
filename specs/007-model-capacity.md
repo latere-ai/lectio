@@ -62,7 +62,7 @@ CREATE TABLE pools (
   cost          integer NOT NULL DEFAULT 1,  -- the fairness charge of one call, from configuration
   failures      integer NOT NULL DEFAULT 0,
   opened_at     timestamptz,             -- breaker open since
-  trial_at      timestamptz,             -- when the one trial call was admitted
+  trial_at      timestamptz,             -- when the last trial call was admitted; no rule reads it
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE pool_scopes (
@@ -218,9 +218,10 @@ answers.
 A retryable failure of a reader call increments `failures`; a success
 resets it. At the threshold the pool records `opened_at` and admits
 nothing for the open period. After it, one claim is admitted as a
-trial and records `trial_at`; while `trial_at` is later than
-`opened_at` no other claim is admitted. Success closes the breaker and
-clears both, failure sets `opened_at` again. Canceled calls, waits for
+trial. The trial is a leased task that calls the reader and was leased
+after `opened_at`, and while there is one no other claim is admitted.
+Success closes the breaker and clears `opened_at`, failure sets it
+again. `trial_at` records the claim and decides nothing. Canceled calls, waits for
 capacity and permanent failures of one page (a corrupt image, a refusal
 of the content) do not count; they say nothing about the reader's
 health. The state is in the row, so one replica's observation protects
