@@ -17,7 +17,7 @@ refused before it is pushed.
 - A table a reader returns as markup has at most 65,536 positions, rows times
   columns. A span that would take it past them is dropped, and its cell stays.
 - Reading the document or the blocks of a failed parse with `pages` answers
-  `invalid_pages` when the parse has no pages, and not a dropped connection.
+  `invalid_pages` when the parse has no pages.
 - An upload whose record was written, but whose confirmation from the database
   was lost, keeps its bytes and is answered with the file.
 - An upload of bytes whose earlier file is removed at that moment is stored as
@@ -25,22 +25,21 @@ refused before it is pushed.
 - An extraction keeps a null wherever the schema allows it. A nullable member
   that the schema describes through `$ref`, a choice or a combination was
   dropped, and the field failed as missing it.
-- Several large files that arrive at once no longer run a server out of
-  memory. An upload of known length is held once, at its own size, and the
-  files being uploaded and fetched take at most the size of the largest file
-  together, past the first 1 MiB of each. A file with no room waits up to 30
-  seconds and is then `429 queue_full`, which can be retried.
+- The files being uploaded and fetched at one time take a bounded amount of
+  memory: at most the size of the largest file together, past the first 1 MiB
+  of each, with an upload of known length held once, at its own size. A file
+  with no room waits up to 30 seconds and is then `429 queue_full`, which can
+  be retried.
 - A submit repeated with its `Idempotency-Key` is answered with the parse the
   first one made, also when its source URL no longer works or its file was
   deleted since.
 - A field that is asked again right after it was stopped is extracted once.
   Its first run could end the second one, which was then paid for and run
   again.
-- Canceling a parse no longer fails a page of another parse that was waiting
-  for the same file to be fetched.
+- A page that waits for a file being fetched for another parse fetches it
+  itself when that parse is canceled.
 - Joining the lists of a long extraction takes time in step with the number of
-  items. A document of 32 windows with 300 items each could hold a worker for
-  close to a minute.
+  items.
 
 ## v0.11.1 - 2026-12-11
 
