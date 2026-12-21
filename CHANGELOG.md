@@ -33,6 +33,9 @@ refused before it is pushed.
 - A submit repeated with its `Idempotency-Key` is answered with the parse the
   first one made, also when its source URL no longer works or its file was
   deleted since.
+- A field that is asked again right after it was stopped is extracted once.
+  Its first run could end the second one, which was then paid for and run
+  again.
 
 ## v0.11.1 - 2026-12-11
 

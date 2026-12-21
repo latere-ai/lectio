@@ -158,7 +158,7 @@ type running struct {
 // finished is the end of a task's run. settle is nil for a run that was
 // told to stop.
 type finished struct {
-	ref    tasks.Ref
+	run    tasks.Held
 	settle *tasks.Settle
 }
 
@@ -233,7 +233,7 @@ func (w *Worker) Abandoned() int64 { return w.gone.Load() }
 func (w *Worker) Run(ctx context.Context) error {
 	w.init()
 	l := &loop{
-		w: w, held: map[tasks.Ref]*running{},
+		w: w, held: map[tasks.Held]*running{},
 		done: make(chan finished, w.Slots), idle: w.Poll,
 	}
 	if !l.register(ctx) {
@@ -264,7 +264,9 @@ type loop struct {
 	w  *Worker
 	id string
 
-	held map[tasks.Ref]*running
+	// held are the runs that have not returned, by the claim each is of. A
+	// task that was taken away and claimed again has two.
+	held map[tasks.Held]*running
 	done chan finished
 	// settles are the tasks that finished since the last exchange, and
 	// first when the earliest of them did. The first carried of them rode
@@ -382,11 +384,11 @@ func (l *loop) wait(ctx context.Context, at time.Time) {
 // finish records the end of a task's run. A run of a task the store took
 // away is over here and writes nothing more, so what it wrote is removed.
 func (l *loop) finish(ctx context.Context, f finished) {
-	r, ok := l.held[f.ref]
+	r, ok := l.held[f.run]
 	if !ok {
 		return
 	}
-	delete(l.held, f.ref)
+	delete(l.held, f.run)
 	r.cancel()
 	if r.lost {
 		l.discard(ctx, r.claim.Parse, r.claim.Task, r.claim.Token)
@@ -416,9 +418,9 @@ func (w *Worker) kinds() []tasks.Kind {
 // request is what the worker says in an exchange.
 func (l *loop) request() tasks.Request {
 	req := tasks.Request{Settles: l.settles, Held: []tasks.Held{}, Free: l.free(), Idle: len(l.held) == 0, Kinds: l.w.kinds()}
-	for ref, r := range l.held {
+	for run, r := range l.held {
 		if !r.lost {
-			req.Held = append(req.Held, tasks.Held{Parse: ref.Parse, Task: ref.Task, Token: r.claim.Token})
+			req.Held = append(req.Held, run)
 		}
 	}
 	return req
@@ -515,9 +517,11 @@ func (l *loop) exchange(ctx context.Context) {
 		return
 	}
 	for _, ref := range reply.Lost {
-		if r, ok := l.held[ref]; ok {
-			r.lost = true
-			r.cancel()
+		for run, r := range l.held {
+			if run.Parse == ref.Parse && run.Task == ref.Task {
+				r.lost = true
+				r.cancel()
+			}
 		}
 	}
 	for _, c := range reply.Claims {
@@ -541,19 +545,19 @@ func (l *loop) exchange(ctx context.Context) {
 // signal that stops the worker: it has the grace period to finish.
 func (l *loop) start(parent context.Context, c tasks.Claim) {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
-	ref := tasks.Ref{Parse: c.Parse, Task: c.Task}
-	l.held[ref] = &running{claim: c, cancel: cancel}
+	run := tasks.Held{Parse: c.Parse, Task: c.Task, Token: c.Token}
+	l.held[run] = &running{claim: c, cancel: cancel}
 	go func() {
 		began := time.Now()
 		settle := l.w.run(ctx, c)
 		if ctx.Err() != nil {
 			// The run was told to stop: whatever it made is not settled.
-			l.done <- finished{ref: ref}
+			l.done <- finished{run: run}
 			return
 		}
 		l.w.Log.InfoContext(ctx, "task ended", "parse", c.Parse, "task", c.Task, "kind", c.Kind,
 			"outcome", settle.Outcome, "attempt", c.Attempt, "reader", c.Reader, "duration", time.Since(began))
-		l.done <- finished{ref: ref, settle: &settle}
+		l.done <- finished{run: run, settle: &settle}
 	}()
 }
 
@@ -576,15 +580,15 @@ func (l *loop) stop(ctx context.Context) error {
 	for _, r := range l.held {
 		r.cancel()
 	}
-	returned := []tasks.Ref{}
+	returned := 0
 	wait := time.NewTimer(stopWait)
 	defer wait.Stop()
 	for expired := false; len(l.held) > 0 && !expired; {
 		select {
 		case f := <-l.done:
-			if r, ok := l.held[f.ref]; ok && !r.lost && f.settle == nil {
-				returned = append(returned, f.ref)
-				f.settle = &tasks.Settle{Parse: f.ref.Parse, Task: f.ref.Task, Token: r.claim.Token, Outcome: tasks.Returned}
+			if r, ok := l.held[f.run]; ok && !r.lost && f.settle == nil {
+				returned++
+				f.settle = &tasks.Settle{Parse: f.run.Parse, Task: f.run.Task, Token: f.run.Token, Outcome: tasks.Returned}
 			}
 			l.finish(ctx, f)
 		case <-wait.C:
@@ -608,7 +612,7 @@ func (l *loop) stop(ctx context.Context) error {
 	}
 	l.refused(ctx, req, reply, l.carried)
 	l.w.id.Store(nil)
-	l.w.Log.InfoContext(ctx, "the worker stopped", "worker", l.id, "returned", len(returned))
+	l.w.Log.InfoContext(ctx, "the worker stopped", "worker", l.id, "returned", returned)
 	return nil
 }
 

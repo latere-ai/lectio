@@ -129,6 +129,40 @@ func TestATaskTheStoreTookAwayIsStoppedAndNotSettled(t *testing.T) {
 	}
 }
 
+// TestATaskClaimedAgainOutlivesTheRunThatWasTakenAway: a reply can take a
+// task away and hand the same task out under a new token. The end of the
+// first run leaves the second one running, and the second is settled.
+func TestATaskClaimedAgainOutlivesTheRunThatWasTakenAway(t *testing.T) {
+	g := newGate()
+	b := newBench(t, map[string]reader.Reader{"stub": g})
+	b.queued("prs", 1)
+	again := b.store.queue[0]
+	again.Token++
+	b.store.script = func(n int, req tasks.Request, reply *tasks.Reply) error {
+		if n == 2 && len(req.Held) == 1 {
+			reply.Lost = []tasks.Ref{{Parse: again.Parse, Task: again.Task}}
+			reply.Claims = []tasks.Claim{again}
+		}
+		return nil
+	}
+	stop := b.run()
+	<-g.entered
+	<-g.entered
+	eventually(t, "the worker holds the second claim alone", func() bool {
+		seen := b.store.seen()
+		last := seen[len(seen)-1]
+		return len(seen) > 2 && last.Free == 3 && len(last.Held) == 1 && last.Held[0].Token == again.Token
+	})
+	close(g.release)
+	eventually(t, "the second claim is settled", func() bool { return len(b.store.settles()) > 0 })
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.store.settles(); len(got) != 1 || got[0].Token != again.Token || got[0].Outcome != tasks.Done {
+		t.Fatalf("the worker settled %+v", got)
+	}
+}
+
 // TestAWorkerTheFleetGaveUpRegistersAgain: an exchange answered as gone ends
 // every task the worker runs, with nothing settled for them, and the worker
 // works again under a new id.
