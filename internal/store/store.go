@@ -391,18 +391,35 @@ func (m *Memory) CreateParse(p Parse, key, body string) (stored Parse, created b
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if key != "" {
-		scoped := p.Owner + "\x00" + key
-		if seen, ok := m.keys[scoped]; ok {
-			if seen.body != body {
-				return Parse{}, false, fault.New(fault.IdempotencyConflict, "the idempotency key was used with another body")
-			}
-			return m.parses[seen.parse], false, nil
+		if seen, ok, err := m.submitted(p.Owner, key, body); ok || err != nil {
+			return seen, false, err
 		}
-		m.keys[scoped] = idempotent{body: body, parse: p.ID}
+		m.keys[keyed(p.Owner, key)] = idempotent{body: body, parse: p.ID}
 	}
 	m.parses[p.ID] = p
 	return p, true, nil
 }
+
+// Submitted returns the parse an owner's earlier submit made with an
+// idempotency key. ok is false when the key is free, and a key used with
+// another body is refused.
+func (m *Memory) Submitted(owner, key, body string) (p Parse, ok bool, err error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.submitted(owner, key, body)
+}
+
+// submitted is Submitted under the caller's lock.
+func (m *Memory) submitted(owner, key, body string) (p Parse, ok bool, err error) {
+	seen, ok := m.keys[keyed(owner, key)]
+	if ok && seen.body != body {
+		return Parse{}, false, fault.New(fault.IdempotencyConflict, "the idempotency key was used with another body")
+	}
+	return m.parses[seen.parse], ok, nil
+}
+
+// keyed is an owner's idempotency key among everybody's.
+func keyed(owner, key string) string { return owner + "\x00" + key }
 
 // Parse returns an owner's parse.
 func (m *Memory) Parse(owner, id string) (Parse, error) {

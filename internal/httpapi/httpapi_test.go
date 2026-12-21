@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -728,6 +729,48 @@ func TestASubmitIsSafeToRepeatWithAKey(t *testing.T) {
 	}
 	if fresh := e.do("POST", "/parses", body, "Idempotency-Key", "k2", "Prefer", "wait=20"); fresh.json(t)["id"] == first.json(t)["id"] {
 		t.Fatal("another key is another parse")
+	}
+}
+
+// A repeat with a key is answered with the parse the first submit made,
+// whatever became of the source since.
+func TestARepeatIsAnsweredWithoutItsSource(t *testing.T) {
+	scan := sheet(t)
+	var fetches atomic.Int32
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fetches.Add(1) > 1 {
+			http.Error(w, "the address has expired", http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write(scan)
+	}))
+	t.Cleanup(origin.Close)
+	e := serve(t, func(s *Server, _ *run.Runner) {
+		s.Fetcher = &fetch.Fetcher{AllowHTTP: true, Permit: func(ap netip.AddrPort) bool { return strings.HasSuffix(origin.URL, ap.String()) }}
+	})
+	fromURL := func(rest string) string { return `{"source":{"url":"` + origin.URL + `/scan.png"}` + rest + `}` }
+
+	first := e.do("POST", "/parses", fromURL(""), "Idempotency-Key", "k1", "Prefer", "wait=20")
+	again := e.do("POST", "/parses", fromURL(""), "Idempotency-Key", "k1")
+	if first.status != http.StatusOK || again.status != http.StatusOK || first.json(t)["id"] != again.json(t)["id"] {
+		t.Fatalf("a url that stopped working: %d %s then %d %s", first.status, first.body, again.status, again.body)
+	}
+	if other := e.do("POST", "/parses", fromURL(`,"priority":1`), "Idempotency-Key", "k1"); other.status != http.StatusConflict || other.code(t) != "idempotency_conflict" {
+		t.Fatalf("the same key with another body: %d %s", other.status, other.body)
+	}
+	if n := fetches.Load(); n != 1 {
+		t.Fatalf("the file was fetched %d times", n)
+	}
+
+	file := first.json(t)["file"].(string)
+	body := `{"source":{"file":"` + file + `"}}`
+	first = e.do("POST", "/parses", body, "Idempotency-Key", "k2", "Prefer", "wait=20")
+	if gone := e.do("DELETE", "/files/"+file, nil); gone.status != http.StatusNoContent {
+		t.Fatalf("deleting the file: %d %s", gone.status, gone.body)
+	}
+	again = e.do("POST", "/parses", body, "Idempotency-Key", "k2")
+	if again.status != http.StatusOK || first.json(t)["id"] != again.json(t)["id"] {
+		t.Fatalf("a file that was deleted: %d %s then %d %s", first.status, first.body, again.status, again.body)
 	}
 }
 

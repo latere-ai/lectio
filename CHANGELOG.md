@@ -30,6 +30,9 @@ refused before it is pushed.
   files being uploaded and fetched take at most the size of the largest file
   together, past the first 1 MiB of each. A file with no room waits up to 30
   seconds and is then `429 queue_full`, which can be retried.
+- A submit repeated with its `Idempotency-Key` is answered with the parse the
+  first one made, also when its source URL no longer works or its file was
+  deleted since.
 
 ## v0.11.1 - 2026-12-11
 

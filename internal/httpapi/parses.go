@@ -5,6 +5,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/jsontext"
@@ -314,54 +315,27 @@ func (s *Server) createParse(w http.ResponseWriter, r *http.Request, c call) err
 	if err != nil {
 		return err
 	}
-	if p.Reader == "" {
-		// A submit that names no reader is read by the one the allow gives
-		// its caller, when it gives one, as if the submit named it.
-		if p.Reader, err = s.fallback(r.Context(), d.Limits.Reader, rolePages, "reader"); err != nil {
+	sum := sha256.Sum256(raw)
+	digest := hex.EncodeToString(sum[:])
+	var stored store.Parse
+	repeated := false
+	if key != "" {
+		// A repeat is answered with the parse that is there, before its
+		// source is looked at: a URL may have stopped working since, and a
+		// file may be gone.
+		if stored, repeated, err = s.Backend.Submitted(r.Context(), d.Limits.Owner, key, digest); err != nil {
 			return err
 		}
 	}
-	if err := within(p, d.Limits); err != nil {
-		return err
-	}
-	owner, limit := d.Limits.Owner, s.maxBytes(d.Limits)
-
-	var file store.File
-	if req.Source.URL != "" {
-		if s.Fetcher == nil {
-			return invalid("source.url", "this server fetches no url; upload the file and name it")
-		}
-		if file, err = s.fetchFile(r.Context(), owner, req.Source.URL, limit, s.fileRetention(d.Limits)); err != nil {
+	if !repeated {
+		if stored, err = s.submit(r.Context(), p, req, d.Limits, key, digest); err != nil {
 			return err
 		}
-	} else {
-		// A parse reads a file of its own owner, and another owner's file
-		// is not found.
-		file, err = s.Backend.File(r.Context(), req.Source.File)
-		if err == nil && file.Owner != owner {
-			err = fault.New(fault.FileNotFound, "no file %s", req.Source.File)
-		}
-		if err != nil {
-			return err
-		}
-		if limit > 0 && file.Size > limit {
-			return fault.New(fault.FileTooLarge, "the file is %d bytes, over the limit of %d bytes", file.Size, limit)
-		}
 	}
 
-	p.ID, p.Owner, p.File = s.IDs.New(id.Parse), owner, file.ID
-	p.State, p.Stage, p.CreatedAt = store.StateQueued, store.StageQueued, s.now()
-	p.ContentSHA, p.Reuse = file.SHA256, req.Reuse == nil || *req.Reuse
-
-	body := sha256.Sum256(raw)
-	stored, _, err := s.Backend.Submit(r.Context(), p, admission(d.Limits), key, hex.EncodeToString(body[:]))
-	if err != nil {
-		return err
-	}
-
-	if d := wait(r); d > 0 {
-		w.Header().Set("Preference-Applied", "wait="+strconv.Itoa(int(d/time.Second)))
-		s.Backend.Wait(r.Context(), owner, stored.ID, d)
+	if held := wait(r); held > 0 {
+		w.Header().Set("Preference-Applied", "wait="+strconv.Itoa(int(held/time.Second)))
+		s.Backend.Wait(r.Context(), d.Limits.Owner, stored.ID, held)
 	}
 	// The parse may have moved, or ended, since it was stored.
 	if now, err := s.Backend.Parse(r.Context(), stored.ID); err == nil {
@@ -373,6 +347,53 @@ func (s *Server) createParse(w http.ResponseWriter, r *http.Request, c call) err
 	}
 	httpjson.Write(w, status, viewParse(stored))
 	return nil
+}
+
+// submit stores the parse p that req asks for, with what its allow says,
+// and starts it.
+func (s *Server) submit(ctx context.Context, p store.Parse, req parseRequest, l authorizer.Limits, key, digest string) (store.Parse, error) {
+	var err error
+	if p.Reader == "" {
+		// A submit that names no reader is read by the one the allow gives
+		// its caller, when it gives one, as if the submit named it.
+		if p.Reader, err = s.fallback(ctx, l.Reader, rolePages, "reader"); err != nil {
+			return store.Parse{}, err
+		}
+	}
+	if err := within(p, l); err != nil {
+		return store.Parse{}, err
+	}
+	owner, limit := l.Owner, s.maxBytes(l)
+
+	var file store.File
+	if req.Source.URL != "" {
+		if s.Fetcher == nil {
+			return store.Parse{}, invalid("source.url", "this server fetches no url; upload the file and name it")
+		}
+		if file, err = s.fetchFile(ctx, owner, req.Source.URL, limit, s.fileRetention(l)); err != nil {
+			return store.Parse{}, err
+		}
+	} else {
+		// A parse reads a file of its own owner, and another owner's file
+		// is not found.
+		file, err = s.Backend.File(ctx, req.Source.File)
+		if err == nil && file.Owner != owner {
+			err = fault.New(fault.FileNotFound, "no file %s", req.Source.File)
+		}
+		if err != nil {
+			return store.Parse{}, err
+		}
+		if limit > 0 && file.Size > limit {
+			return store.Parse{}, fault.New(fault.FileTooLarge, "the file is %d bytes, over the limit of %d bytes", file.Size, limit)
+		}
+	}
+
+	p.ID, p.Owner, p.File = s.IDs.New(id.Parse), owner, file.ID
+	p.State, p.Stage, p.CreatedAt = store.StateQueued, store.StageQueued, s.now()
+	p.ContentSHA, p.Reuse = file.SHA256, req.Reuse == nil || *req.Reuse
+
+	stored, _, err := s.Backend.Submit(ctx, p, admission(l), key, digest)
+	return stored, err
 }
 
 // narrowed lays the filter of a list's allow over what the caller asked

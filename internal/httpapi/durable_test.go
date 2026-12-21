@@ -183,6 +183,7 @@ func TestTheContractHoldsOverTheDurableBackend(t *testing.T) {
 		{"a failed parse has no pages to select", TestAFailedParseHasNoPagesToSelect},
 		{"a submit is checked against the contract", TestASubmitIsCheckedAgainstTheContract},
 		{"a submit is safe to repeat with a key", TestASubmitIsSafeToRepeatWithAKey},
+		{"a repeat is answered without its source", TestARepeatIsAnsweredWithoutItsSource},
 		{"parses are listed newest first", TestParsesAreListedNewestFirst},
 		{"a file is fetched from a URL", TestAFileIsFetchedFromAURL},
 		{"uploads are checked", TestUploadsAreChecked},

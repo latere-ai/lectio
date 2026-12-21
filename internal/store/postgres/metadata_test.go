@@ -203,6 +203,14 @@ func TestASubmitIsSafeToRepeatWithAKey(t *testing.T) {
 		keyed := func(id, owner, key, digest string) postgres.Submission {
 			return filled(postgres.Submission{Parse: id, Owner: owner, IdempotencyKey: key, BodyDigest: digest})
 		}
+		// Submitted says of a key what a submit with it would be answered.
+		submitted := func(when, key, digest, want string, refused fault.Code) {
+			t.Helper()
+			if id, err := h.store.Submitted(ctx, "alice", key, digest); id != want || (err != nil) != (refused != "") || (err != nil && fault.CodeOf(err) != refused) {
+				t.Fatalf("%s: %q, %v", when, id, err)
+			}
+		}
+		submitted("a key nobody used", "k1", "d1", "", "")
 		if id, created, err := h.store.Submit(ctx, keyed("prs_1", "alice", "k1", "d1")); err != nil || !created || id != "prs_1" {
 			t.Fatalf("the first submit: %q, %t, %v", id, created, err)
 		}
@@ -212,6 +220,8 @@ func TestASubmitIsSafeToRepeatWithAKey(t *testing.T) {
 		if _, _, err := h.store.Submit(ctx, keyed("prs_3", "alice", "k1", "d2")); fault.CodeOf(err) != fault.IdempotencyConflict {
 			t.Fatalf("the same key with another body: %v", err)
 		}
+		submitted("a key that was used", "k1", "d1", "prs_1", "")
+		submitted("a key used with another body", "k1", "d2", "", fault.IdempotencyConflict)
 		if id, created, err := h.store.Submit(ctx, keyed("prs_4", "bob", "k1", "d9")); err != nil || !created || id != "prs_4" {
 			t.Fatalf("another owner's submit with the same key: %q, %t, %v", id, created, err)
 		}
@@ -252,7 +262,9 @@ func TestASubmitIsSafeToRepeatWithAKey(t *testing.T) {
 		if id, created, err := h.store.Submit(ctx, keyed("prs_5", "alice", "k1", "d1")); err != nil || created || id != "prs_1" {
 			t.Fatalf("inside the 24 hours: %q, %t, %v", id, created, err)
 		}
+		submitted("inside the 24 hours", "k1", "d1", "prs_1", "")
 		h.advance(2 * time.Second)
+		submitted("after the 24 hours", "k1", "d2", "", "")
 		if id, created, err := h.store.Submit(ctx, keyed("prs_6", "alice", "k1", "d2")); err != nil || !created || id != "prs_6" {
 			t.Fatalf("after the 24 hours: %q, %t, %v", id, created, err)
 		}

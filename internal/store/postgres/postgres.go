@@ -102,14 +102,20 @@ const (
 	exchangeAtSQL = `SELECT lectio_exchange($1, $2, $3)`
 	submitSQL     = `SELECT lectio_submit($1)`
 	submitAtSQL   = `SELECT lectio_submit($1, $2)`
-	cancelSQL     = `SELECT lectio_cancel($1)`
-	cancelAtSQL   = `SELECT lectio_cancel($1, $2)`
-	retrySQL      = `SELECT lectio_retry($1, $2)`
-	retryAtSQL    = `SELECT lectio_retry($1, $2, $3)`
-	eventsSQL     = `SELECT lectio_events($1, $2, $3)`
-	usageSQL      = `SELECT lectio_usage($1)`
-	queueSQL      = `SELECT lectio_queue($1)`
-	queueAtSQL    = `SELECT lectio_queue($1, $2)`
+
+	// The parse a key stands for, by the rule lectio_submit holds a repeat
+	// to: a key is an owner's for 24 hours.
+	submittedSQL = `SELECT parse_id, body_digest IS NOT DISTINCT FROM $3 FROM parses
+WHERE owner = $1 AND idempotency_key = $2 AND created_at > coalesce($4::timestamptz, now()) - interval '24 hours'`
+
+	cancelSQL   = `SELECT lectio_cancel($1)`
+	cancelAtSQL = `SELECT lectio_cancel($1, $2)`
+	retrySQL    = `SELECT lectio_retry($1, $2)`
+	retryAtSQL  = `SELECT lectio_retry($1, $2, $3)`
+	eventsSQL   = `SELECT lectio_events($1, $2, $3)`
+	usageSQL    = `SELECT lectio_usage($1)`
+	queueSQL    = `SELECT lectio_queue($1)`
+	queueAtSQL  = `SELECT lectio_queue($1, $2)`
 
 	configureSQL = `SELECT lectio_configure($1)`
 	versionSQL   = `SELECT version, dirty FROM schema_migrations`
@@ -557,6 +563,23 @@ type submission struct {
 	Submission
 	DeadlineMS  int64 `json:"deadline_ms"`
 	RetentionMS int64 `json:"retention_ms"`
+}
+
+// Submitted returns the parse an owner's earlier submit made with an
+// idempotency key, and an empty id when the key is free. A key used with
+// another body digest is refused with idempotency_conflict, as Submit
+// refuses it.
+func (s *Store) Submitted(ctx context.Context, owner, key, digest string) (parse string, err error) {
+	var same bool
+	switch err := s.pool.QueryRow(ctx, submittedSQL, owner, key, digest, s.at()).Scan(&parse, &same); {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("store: looking for an earlier submit: %w", err)
+	case !same:
+		return "", fault.New(fault.IdempotencyConflict, "the idempotency key was used with another body")
+	}
+	return parse, nil
 }
 
 // Submit writes a parse and its prepare task in one transaction. parse is

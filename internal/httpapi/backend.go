@@ -36,6 +36,10 @@ type Backend interface {
 	// ended reads is refused with not_terminal.
 	DeleteFile(ctx context.Context, owner, id string) error
 
+	// Submitted returns the parse an owner's earlier submit made with an
+	// idempotency key. ok is false when the key is free, and a key used
+	// with another body digest is refused with idempotency_conflict.
+	Submitted(ctx context.Context, owner, key, digest string) (p store.Parse, ok bool, err error)
 	// Submit stores a parse and starts it. With an idempotency key it is
 	// safe to repeat: the same key with the same body digest returns the
 	// parse the first call made, and with another it is refused with
@@ -179,6 +183,11 @@ func (m *Memory) File(_ context.Context, id string) (store.File, error) {
 // DeleteFile removes an owner's file.
 func (m *Memory) DeleteFile(_ context.Context, owner, id string) error {
 	return m.Store.DeleteFile(owner, id)
+}
+
+// Submitted returns the parse a key stands for.
+func (m *Memory) Submitted(_ context.Context, owner, key, digest string) (store.Parse, bool, error) {
+	return m.Store.Submitted(owner, key, digest)
 }
 
 // Submit stores the parse and hands it to the runner. A parse outlives the

@@ -184,6 +184,20 @@ func (b *Backend) DeleteFile(ctx context.Context, owner, id string) error {
 	return b.Store.ForgetFile(ctx, id)
 }
 
+// Submitted returns the parse a key stands for. A parse deleted between the
+// two reads leaves its key free.
+func (b *Backend) Submitted(ctx context.Context, owner, key, digest string) (store.Parse, bool, error) {
+	id, err := b.Store.Submitted(ctx, owner, key, digest)
+	if err != nil || id == "" {
+		return store.Parse{}, false, err
+	}
+	p, err := b.Parse(ctx, id)
+	if fault.CodeOf(err) == fault.ParseNotFound {
+		return store.Parse{}, false, nil
+	}
+	return p, err == nil, err
+}
+
 // Submit writes the parse and its first task in one transaction. The
 // admission's group, project and bounds are the fair queue's, its pages for
 // a day the group's budget, and its ceiling on pages and its retention the
