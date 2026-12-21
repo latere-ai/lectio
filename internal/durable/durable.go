@@ -110,14 +110,11 @@ func (b *Backend) PutFile(ctx context.Context, f store.File) (store.File, bool, 
 	if have, ok, err := b.Store.FileByContent(ctx, f.Owner, f.SHA256); err != nil {
 		return store.File{}, false, err
 	} else if ok {
-		if err := b.Store.KeepFile(ctx, have.ID, f.Retention); err != nil {
-			return store.File{}, false, err
+		// A file that is removed between the two statements holds the
+		// bytes no more, and they are stored again.
+		if kept, ok, err := b.Store.KeepFile(ctx, have.ID, f.Retention); err != nil || ok {
+			return viewFile(kept), false, err
 		}
-		kept, err := b.Store.File(ctx, have.ID)
-		if err != nil {
-			return store.File{}, false, err
-		}
-		return viewFile(kept), false, nil
 	}
 	key := blob.SourceKey(f.Owner, f.SHA256, f.ID)
 	if err := b.Objects.Put(ctx, key, f.Data, f.MediaType); err != nil {

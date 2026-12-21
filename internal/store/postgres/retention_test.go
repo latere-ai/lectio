@@ -260,17 +260,24 @@ func TestAnUploadOfTheSameBytesKeepsTheFile(t *testing.T) {
 			t.Fatalf("25 hours after the first upload and 2 after the second, the sweep lists %+v", due.Files)
 		}
 
-		if err := h.store.KeepFile(ctx, "fil_1", 48*time.Hour); err != nil {
+		for retention, until := range map[time.Duration]*time.Time{48 * time.Hour: new(h.now.Add(48 * time.Hour)), 0: nil} {
+			kept, ok, err := h.store.KeepFile(ctx, "fil_1", retention)
+			if err != nil || !ok || kept.ID != "fil_1" {
+				t.Fatalf("keeping the file for %s: %+v, %t, %v", retention, kept, ok, err)
+			}
+			got, err := h.store.File(ctx, "fil_1")
+			if err != nil || (got.ExpiresAt == nil) != (until == nil) || until != nil && !got.ExpiresAt.Equal(*until) {
+				t.Fatalf("a file kept for %s expires at %+v, want %v: %v", retention, got.ExpiresAt, until, err)
+			}
+			if (kept.ExpiresAt == nil) != (got.ExpiresAt == nil) || got.ExpiresAt != nil && !kept.ExpiresAt.Equal(*got.ExpiresAt) {
+				t.Fatalf("a file kept for %s is answered with %v and read with %v", retention, kept.ExpiresAt, got.ExpiresAt)
+			}
+		}
+		if _, err := h.store.DeleteFile(ctx, "alice", "fil_1"); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := h.store.File(ctx, "fil_1"); err != nil || got.ExpiresAt == nil || !got.ExpiresAt.Equal(h.now.Add(48*time.Hour)) {
-			t.Fatalf("a file kept for 48 hours expires at %+v, %v", got.ExpiresAt, err)
-		}
-		if err := h.store.KeepFile(ctx, "fil_1", 0); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := h.store.File(ctx, "fil_1"); err != nil || got.ExpiresAt != nil {
-			t.Fatalf("a file kept with no retention expires at %+v, %v", got.ExpiresAt, err)
+		if kept, ok, err := h.store.KeepFile(ctx, "fil_1", time.Hour); err != nil || ok {
+			t.Fatalf("a file whose delete began is kept: %+v, %t, %v", kept, ok, err)
 		}
 	})
 }

@@ -172,11 +172,13 @@ SELECT jsonb_build_object('created', ins.created,
   FROM ins`
 
 	// fileKeepSQL keeps a file its owner uploaded again for the retention
-	// of that upload from now.
+	// of that upload from now, and answers its row, or none when the file
+	// is gone.
 	fileKeepSQL = `
-UPDATE files SET retention = CASE WHEN $2::bigint > 0 THEN $2::bigint * interval '1 millisecond' END,
+UPDATE files AS f SET retention = CASE WHEN $2::bigint > 0 THEN $2::bigint * interval '1 millisecond' END,
        kept_until = CASE WHEN $2::bigint > 0 THEN coalesce($3::timestamptz, now()) + $2::bigint * interval '1 millisecond' END
- WHERE file_id = $1 AND deleted_at IS NULL`
+ WHERE file_id = $1 AND deleted_at IS NULL
+RETURNING (to_jsonb(f) || jsonb_build_object('expires_at', lectio_file_until(f)))::text`
 
 	expiredSQL       = `SELECT lectio_expired($1)`
 	expiredAtSQL     = `SELECT lectio_expired($1, $2)`
@@ -1121,12 +1123,16 @@ func (s *Store) InsertFile(ctx context.Context, f File) (stored File, created bo
 
 // KeepFile keeps a file for retention from now: what an upload of bytes
 // the owner already has does to the file that holds them. Zero keeps the
-// file for good.
-func (s *Store) KeepFile(ctx context.Context, fileID string, retention time.Duration) error {
-	if _, err := s.pool.Exec(ctx, fileKeepSQL, fileID, retention.Milliseconds(), s.at()); err != nil {
-		return fmt.Errorf("store: keeping %s: %w", fileID, err)
+// file for good. ok is false when the file is gone.
+func (s *Store) KeepFile(ctx context.Context, fileID string, retention time.Duration) (f File, ok bool, err error) {
+	err = s.decode(ctx, &f, fileKeepSQL, "", fileID, retention.Milliseconds(), s.at())
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return File{}, false, nil
+	case err != nil:
+		return File{}, false, fmt.Errorf("store: keeping %s: %w", fileID, err)
 	}
-	return nil
+	return f, true, nil
 }
 
 // DeleteFile begins the delete of an owner's file and returns the key of

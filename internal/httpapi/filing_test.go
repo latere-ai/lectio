@@ -11,6 +11,9 @@ import (
 	"net/url"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"latere.ai/x/lectio/internal/blob"
 	"latere.ai/x/lectio/internal/durable"
@@ -162,4 +165,54 @@ func TestAFilesRowAndObjectAreThereTogether(t *testing.T) {
 	b = filing(t, dsn, &leaving{Store: objects, leave: leave})
 	stored, created, err = b.PutFile(left, f)
 	keeps("a caller that left", b, f, stored, created, err)
+}
+
+// An upload of bytes whose file is removed at that moment is stored as a new
+// file, and is not answered with one that is gone.
+func TestAnUploadThatMeetsTheEndOfItsFileIsStoredAnew(t *testing.T) {
+	dsn := migrated(t)
+	ctx := context.Background()
+	b := filing(t, dsn, blob.NewMemory())
+	upload := func(id string) (store.File, bool, error) {
+		return b.PutFile(ctx, store.File{ID: id, Owner: "alice", SHA256: "aa", MediaType: "image/png", Data: []byte("x"), Retention: time.Hour})
+	}
+	if _, created, err := upload("fil_old"); err != nil || !created {
+		t.Fatalf("the first upload: %t, %v", created, err)
+	}
+
+	// The delete is under way: the upload still finds the file and waits
+	// for the row it is to keep.
+	admin, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = admin.Close(ctx) }()
+	tx, err := admin.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE files SET deleted_at = now() WHERE file_id = 'fil_old'`); err != nil {
+		t.Fatal(err)
+	}
+	type answer struct {
+		file    store.File
+		created bool
+		err     error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		f, created, err := upload("fil_new")
+		answered <- answer{f, created, err}
+	}()
+	for waiting := false; !waiting; time.Sleep(5 * time.Millisecond) {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND transactionid IS NOT NULL)`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-answered; got.err != nil || !got.created || got.file.ID != "fil_new" {
+		t.Fatalf("the upload: %+v, %t, %v", got.file, got.created, got.err)
+	}
 }

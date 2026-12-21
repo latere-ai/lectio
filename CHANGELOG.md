@@ -20,6 +20,8 @@ refused before it is pushed.
   `invalid_pages` when the parse has no pages, and not a dropped connection.
 - An upload whose record was written, but whose confirmation from the database
   was lost, keeps its bytes and is answered with the file.
+- An upload of bytes whose earlier file is removed at that moment is stored as
+  a new file, and is no longer answered `file_not_found`.
 
 ## v0.11.1 - 2026-12-11
 
