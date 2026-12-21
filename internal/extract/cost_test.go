@@ -304,13 +304,13 @@ func TestACompiledSchemaHoldsNothingTheCountHasNoPriceFor(t *testing.T) {
 		"dependentSchemas", "allOf", "anyOf", "oneOf", "not", "if", "then", "else", "$defs", "$ref", "$schema"} {
 		used[keyword] = true
 	}
-	for _, keyword := range Keywords() {
+	for keyword := range keywords {
 		if !used[keyword] {
 			t.Errorf("the keyword %s is listed and no case of this test uses it", keyword)
 		}
 	}
-	if len(Keywords()) != len(used) {
-		t.Errorf("%d keywords are listed and %d are used here", len(Keywords()), len(used))
+	if len(keywords) != len(used) {
+		t.Errorf("%d keywords are listed and %d are used here", len(keywords), len(used))
 	}
 }
 

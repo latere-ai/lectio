@@ -36,8 +36,8 @@ func TestAClassIsNamedAsTheAPINamesIt(t *testing.T) {
 // TestATaskIDIsFixedByItsPlaceInTheParse: the id of a page task carries its
 // page, and only an id PageID could have written is read back as one.
 func TestATaskIDIsFixedByItsPlaceInTheParse(t *testing.T) {
-	if PageID(12) != "page-12" || ExtractID("invoice") != "extract-invoice" {
-		t.Fatalf("ids: %q, %q", PageID(12), ExtractID("invoice"))
+	if PageID(12) != "page-12" {
+		t.Fatalf("the id of a page's task is %q", PageID(12))
 	}
 	if n, ok := PageOf(PageID(3000)); !ok || n != 3000 {
 		t.Fatalf("PageOf(page-3000) = %d, %t", n, ok)
@@ -50,13 +50,10 @@ func TestATaskIDIsFixedByItsPlaceInTheParse(t *testing.T) {
 
 	// An extraction's task carries its field's name and a figure's the ref
 	// of its block, and only an id of that kind is read back as one.
-	if name, ok := FieldOf(ExtractID("line-items")); !ok || name != "line-items" {
+	if name, ok := FieldOf("extract-line-items"); !ok || name != "line-items" {
 		t.Fatalf("FieldOf(extract-line-items) = %q, %t", name, ok)
 	}
-	if FigureID("3.2") != "figure-3.2" {
-		t.Fatalf("the id of a figure's task is %q", FigureID("3.2"))
-	}
-	if ref, ok := FigureOf(FigureID("3.2")); !ok || ref != "3.2" {
+	if ref, ok := FigureOf("figure-3.2"); !ok || ref != "3.2" {
 		t.Fatalf("FigureOf(figure-3.2) = %q, %t", ref, ok)
 	}
 	for _, id := range []string{PrepareID, AssembleID, "page-1", "extract-", "figure-"} {
@@ -137,7 +134,7 @@ func TestARequestIsCheckedBeforeItIsSent(t *testing.T) {
 			// A prepare that failed has prepared nothing to say.
 			{Parse: "prs_d", Task: PrepareID, Outcome: Permanent, Error: &Error{Code: "document_corrupt"}},
 			// An extraction between 2 calls names what it has so far.
-			{Parse: "prs_e", Task: ExtractID("invoice"), Outcome: Continue, Output: "parses/prs_e/fields/invoice.2.progress.json"},
+			{Parse: "prs_e", Task: "extract-invoice", Outcome: Continue, Output: "parses/prs_e/fields/invoice.2.progress.json"},
 		},
 		Held: []Held{{Parse: "prs_a", Task: "page-2", Token: 1}},
 	}
@@ -155,7 +152,7 @@ func TestARequestIsCheckedBeforeItIsSent(t *testing.T) {
 		"a prepare that says nothing":   {Settles: []Settle{{Parse: "prs_a", Task: PrepareID, Outcome: Done}}},
 		"an assemble with no index":     {Settles: []Settle{{Parse: "prs_a", Task: AssembleID, Outcome: Done, Assemble: &Assembled{}}}},
 		"an assemble that says nothing": {Settles: []Settle{{Parse: "prs_a", Task: AssembleID, Outcome: Done}}},
-		"a step that keeps nothing":     {Settles: []Settle{{Parse: "prs_a", Task: ExtractID("invoice"), Outcome: Continue}}},
+		"a step that keeps nothing":     {Settles: []Settle{{Parse: "prs_a", Task: "extract-invoice", Outcome: Continue}}},
 	} {
 		if err := bad.Validate(); err == nil {
 			t.Errorf("%s was accepted", name)

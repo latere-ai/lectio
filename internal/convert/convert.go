@@ -60,12 +60,6 @@ var conversions = map[[2]string]conversion{
 	{detect.MIMEODT, detect.MIMEPDF}:     {"odt", "writer8", "pdf", "writer_pdf_Export"},
 }
 
-// Converts reports whether the sidecar converts one media type into another.
-func Converts(from, to string) bool {
-	_, ok := conversions[[2]string{mediaType(from), mediaType(to)}]
-	return ok
-}
-
 // mediaType is a header's media type without its parameters, in lower
 // case, and the empty string for a header that is not one media type.
 func mediaType(header string) string {

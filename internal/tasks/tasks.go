@@ -115,19 +115,12 @@ func PageOf(taskID string) (n int, ok bool) {
 	return n, true
 }
 
-// ExtractID is the id of the task that fills the field of the name.
-func ExtractID(field string) string { return extractPrefix + field }
-
 // FieldOf is the name of the field an extract task fills. ok is false for
 // the id of a task that is not one.
 func FieldOf(taskID string) (name string, ok bool) {
 	name, ok = strings.CutPrefix(taskID, extractPrefix)
 	return name, ok && name != ""
 }
-
-// FigureID is the id of the task that describes the figure a block's ref
-// names.
-func FigureID(ref string) string { return figurePrefix + ref }
 
 // FigureOf is the ref of the figure a figure task describes. ok is false
 // for the id of a task that is not one.

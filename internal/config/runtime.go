@@ -107,8 +107,11 @@ type Added struct {
 
 // Build builds the configured readers and the added ones into one set,
 // ordered by policy, the spec of a Policy document as one JSON document,
-// or by the configured Policy when policy is nil. Everything must hold, as
-// Load says, and an added reader is held besides to what CheckReader holds
+// or by the configured Policy when policy is nil. Everything must hold: a
+// member a spec does not have, a reader that cannot be built, and a chain
+// that names a reader that is not there are each an error, and nothing is
+// returned. A configuration that half loads would read pages with a model
+// nobody chose. An added reader is held besides to what CheckReader holds
 // it to.
 func (f File) Build(added []Added, policy []byte) (Readers, error) {
 	if f.stub && len(added) == 0 && policy == nil {

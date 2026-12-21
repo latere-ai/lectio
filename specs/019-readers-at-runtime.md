@@ -29,10 +29,9 @@ authorizer give each owner a default reader of its own.
 
 ## Current state
 
-- `config.Load` builds the readers, the describers, the extractors and
-  the 3 chains once; the API process holds them for `GET /readers` and
-  for checking a reader a request names, and the worker holds them to
-  call. The task store writes the pools and the chains to its
+- A start builds the readers, the describers, the extractors and the 3
+  chains once; the API process holds them for `GET /readers` and for
+  checking a reader a request names, and the worker holds them to call. The task store writes the pools and the chains to its
   `settings` row when a process opens it; the newest process's row is
   in force.
 - `GET /readers` lists the configured readers. No route changes one.

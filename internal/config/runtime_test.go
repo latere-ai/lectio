@@ -60,7 +60,7 @@ func TestAStoredReaderIsBuiltBesideTheConfiguredOnes(t *testing.T) {
 	}
 
 	// Load is the file built with nothing stored.
-	loaded, err := Load(filepath.Join(write(t, map[string]string{"a.yaml": twoReaders + "---" + policy})))
+	loaded, err := load(filepath.Join(write(t, map[string]string{"a.yaml": twoReaders + "---" + policy})))
 	if err != nil || loaded.Sources["engine"] != SourceConfigured || loaded.PolicySource != SourceConfigured {
 		t.Fatalf("a file loaded alone: %+v, %v", loaded.Sources, err)
 	}

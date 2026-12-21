@@ -235,12 +235,16 @@ func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { retur
 // Every type the detector routes to conversion is one the sidecar
 // converts, into the type the pipeline asks for.
 func TestEveryConvertedTypeHasAConversion(t *testing.T) {
+	converts := func(from, to string) bool {
+		_, ok := conversions[[2]string{mediaType(from), mediaType(to)}]
+		return ok
+	}
 	for _, fixture := range converted {
 		from, err := detect.Detect(testfixtures.Read(t, fixture), detect.DeclaredType{FileName: fixture})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if to := target(t, from); !Converts(from, to) || !Converts(from+"; charset=binary", strings.ToUpper(to)) {
+		if to := target(t, from); !converts(from, to) || !converts(from+"; charset=binary", strings.ToUpper(to)) {
 			t.Errorf("%s: %s is not converted to %s", fixture, from, to)
 		}
 	}
@@ -248,7 +252,7 @@ func TestEveryConvertedTypeHasAConversion(t *testing.T) {
 		t.Errorf("%d fixtures need conversion and the sidecar does %d conversions; keep both sets equal", len(converted), len(conversions))
 	}
 	for _, pair := range [][2]string{{detect.MIMEDOCX, detect.MIMEPDF}, {detect.MIMEDOC, detect.MIMEPDF}, {detect.MIMEPDF, detect.MIMEDOCX}, {"", ""}, {"a, b", detect.MIMEPDF}} {
-		if Converts(pair[0], pair[1]) {
+		if converts(pair[0], pair[1]) {
 			t.Errorf("%q to %q is converted, and the format table does not have it", pair[0], pair[1])
 		}
 	}

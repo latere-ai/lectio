@@ -122,9 +122,6 @@ func render(name string, data any) (string, error) {
 	return out.String(), nil
 }
 
-// Names lists the prompts.
-func Names() []string { return []string{PageName, ExtractName, FigureName} }
-
 // Source returns a prompt's template as it is written, comments included.
 func Source(name string) (string, error) {
 	raw, err := files.ReadFile(name + ".tmpl")
@@ -145,10 +142,6 @@ func PageVersion(d PageData) string {
 	return version(PageName, asked)
 }
 
-// ExtractVersion names the extraction prompt as it is asked. Everything
-// else that goes into it comes with the request.
-func ExtractVersion() string { return version(ExtractName) }
-
 // FigureVersion names the figure prompt as it is asked: the template and
 // the set of types. The caption and the languages come with the figure.
 func FigureVersion(types []string) string {
@@ -157,7 +150,7 @@ func FigureVersion(types []string) string {
 
 // version is a short digest of a template's source and its fixed inputs.
 func version(name string, fixed ...string) string {
-	// A name from the list above is always a file in the binary.
+	// Each of the names above is a file in the binary.
 	source, _ := Source(name)
 	sum := sha256.Sum256([]byte(strings.Join(append([]string{source}, fixed...), "\x00")))
 	return hex.EncodeToString(sum[:6])

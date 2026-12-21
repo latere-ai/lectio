@@ -254,6 +254,14 @@ func newBench(t *testing.T, readers map[string]reader.Reader) *bench {
 	return b
 }
 
+// registration is the worker's id in the store, empty when it has none.
+func (b *bench) registration() string {
+	if id := b.w.id.Load(); id != nil {
+		return *id
+	}
+	return ""
+}
+
 // put stores an object.
 func (b *bench) put(key string, data []byte, contentType string) {
 	b.t.Helper()

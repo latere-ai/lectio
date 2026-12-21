@@ -73,16 +73,6 @@ var keywords = map[string]shape{
 	"deprecated": data, "readOnly": data, "writeOnly": data, "format": data,
 }
 
-// Keywords lists the keywords a schema may use, sorted.
-func Keywords() []string {
-	out := make([]string, 0, len(keywords))
-	for name := range keywords {
-		out = append(out, name)
-	}
-	slices.Sort(out)
-	return out
-}
-
 // reading is a walk over a schema document.
 type reading struct {
 	// schemas are the places of the document that hold a schema, each as a

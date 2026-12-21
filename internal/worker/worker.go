@@ -143,8 +143,6 @@ type Worker struct {
 	// reads from another goroutine.
 	id   atomic.Pointer[string]
 	seen atomic.Int64
-	// gone counts how often the fleet gave this process up.
-	gone atomic.Int64
 }
 
 // running is a task the process runs.
@@ -213,18 +211,6 @@ func (w *Worker) Ready() error {
 	}
 	return nil
 }
-
-// ID is the worker's registration, empty before it has one.
-func (w *Worker) ID() string {
-	if id := w.id.Load(); id != nil {
-		return *id
-	}
-	return ""
-}
-
-// Abandoned is how often the fleet gave this process up and it registered
-// again: its lease ran out while it was away.
-func (w *Worker) Abandoned() int64 { return w.gone.Load() }
 
 // Run runs tasks until ctx ends, and then stops: it claims nothing more,
 // lets the tasks it runs finish for the grace period, settles what finished,
@@ -506,7 +492,6 @@ func (l *loop) exchange(ctx context.Context) {
 		// The fleet gave this process up and returned its tasks to the
 		// queue: it stops every one of them, writes nothing further for
 		// them, and works again under a new id.
-		l.w.gone.Add(1)
 		l.w.Log.WarnContext(ctx, "the fleet gave the worker up: its lease ran out", "worker", l.id, "tasks", len(l.held))
 		for _, r := range l.held {
 			r.lost = true

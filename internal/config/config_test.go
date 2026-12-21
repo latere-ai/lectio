@@ -22,6 +22,15 @@ func env(pairs ...string) func(string) string {
 	return func(name string) string { return m[name] }
 }
 
+// load reads the documents at path and builds them, as a start does.
+func load(path string) (Readers, error) {
+	f, err := ReadFile(path)
+	if err != nil {
+		return Readers{}, err
+	}
+	return f.Build(nil, nil)
+}
+
 func TestSettingsHaveDefaults(t *testing.T) {
 	s, err := FromEnv(env())
 	if err != nil {
@@ -234,7 +243,7 @@ func TestDocumentsDeclareReadersAndThePolicy(t *testing.T) {
 		"10-readers.yaml": twoReaders, "20-policy.yml": policy, "notes.txt": "not a document",
 		"30-stub.json": `{"apiVersion":"lectio.latere.ai/v1","kind":"Reader","metadata":{"name":"offline"},"spec":{"adapter":"stub"}}`,
 	})
-	got, err := Load(dir)
+	got, err := load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +285,7 @@ func TestDocumentsDeclareReadersAndThePolicy(t *testing.T) {
 
 	// One file with one reader and no policy: the reader is the chain.
 	one := write(t, map[string]string{"reader.yaml": `{apiVersion: lectio.latere.ai/v1, kind: Reader, metadata: {name: only}, spec: {adapter: stub}}`})
-	got, err = Load(filepath.Join(one, "reader.yaml"))
+	got, err = load(filepath.Join(one, "reader.yaml"))
 	if err != nil || strings.Join(got.Chain, ",") != "only" || len(got.Unapplied) != 0 {
 		t.Fatalf("one reader: %+v, %v", got, err)
 	}
@@ -328,12 +337,12 @@ func TestAConfigurationThatDoesNotHoldIsRefusedWhole(t *testing.T) {
 		"a policy that sets escalate":          {map[string]string{"a.yaml": stub("x") + "---\n" + head + "kind: Policy\nmetadata: {name: p}\nspec: {read: {chain: [x]}, escalate: {onInvalid: 3}}\n"}, "escalate is not a setting"},
 		"a policy that sets escalate as fixed": {map[string]string{"a.yaml": stub("x") + "---\n" + head + "kind: Policy\nmetadata: {name: p}\nspec: {read: {chain: [x]}, escalate: {onInvalid: 2, max: 1}}\n"}, "escalate is not a setting"},
 	} {
-		got, err := Load(write(t, tc.files))
+		got, err := load(write(t, tc.files))
 		if err == nil || !strings.Contains(err.Error(), tc.want) || got.Readers != nil {
 			t.Errorf("%s: %v (%v)", name, err, got.Readers)
 		}
 	}
-	if _, err := Load(filepath.Join(t.TempDir(), "missing.yaml")); err == nil {
+	if _, err := load(filepath.Join(t.TempDir(), "missing.yaml")); err == nil {
 		t.Error("a path that is not there")
 	}
 	// A file that cannot be read.
@@ -341,7 +350,7 @@ func TestAConfigurationThatDoesNotHoldIsRefusedWhole(t *testing.T) {
 	if err := os.Chmod(filepath.Join(dir, "a.yaml"), 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(dir); err == nil && os.Getuid() != 0 {
+	if _, err := load(dir); err == nil && os.Getuid() != 0 {
 		t.Error("a file that cannot be read")
 	}
 }
@@ -366,7 +375,7 @@ spec:
   read: { chain: [own, vision] }
   describe: { chain: [vision] }
 `})
-	got, err := Load(dir)
+	got, err := load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +399,7 @@ spec:
 	// Its image and its pool are its document's to set, and a reader with
 	// another image is another version.
 	set := write(t, map[string]string{"reader.yaml": head + "kind: Reader\nmetadata: { name: own }\nspec: { adapter: text, image: { dpi: 96, format: jpeg }, maxInFlight: 200, cost: 1 }\n"})
-	one, err := Load(set)
+	one, err := load(set)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +414,7 @@ spec:
 		"asked to describe":       {"{ adapter: text }\n---\n" + head + "kind: Policy\nmetadata: { name: p }\nspec: { read: { chain: [own] }, describe: { chain: [own] } }", "cannot describe a figure"},
 	} {
 		bad := write(t, map[string]string{"reader.yaml": head + "kind: Reader\nmetadata: { name: own }\nspec: " + tc.spec + "\n"})
-		if got, err := Load(bad); err == nil || !strings.Contains(err.Error(), tc.want) || got.Readers != nil {
+		if got, err := load(bad); err == nil || !strings.Contains(err.Error(), tc.want) || got.Readers != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -478,7 +487,7 @@ kind: Policy
 metadata: { name: policy }
 spec: { read: { chain: [small, large] } }
 `})
-	readers, err := Load(dir)
+	readers, err := load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -512,7 +521,7 @@ spec: { read: { chain: [small, large] } }
 		"a bound below zero":   `{ adapter: stub, maxInFlight: -4 }`,
 	} {
 		bad := write(t, map[string]string{"reader.yaml": "apiVersion: lectio.latere.ai/v1\nkind: Reader\nmetadata: { name: only }\nspec: " + spec + "\n"})
-		if _, err := Load(bad); err == nil || !strings.Contains(err.Error(), `Reader "only"`) {
+		if _, err := load(bad); err == nil || !strings.Contains(err.Error(), `Reader "only"`) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -550,7 +559,7 @@ spec:
 		"one document for all": {one, "default", "default", "default", 1},
 		"a document for each":  {each, "pages", "figures", "text", 3},
 	} {
-		got, err := Load(write(t, map[string]string{"readers.yaml": tc.documents}))
+		got, err := load(write(t, map[string]string{"readers.yaml": tc.documents}))
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

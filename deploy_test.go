@@ -1220,7 +1220,11 @@ func TestTheExampleReadersLoad(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	readers, err := config.Load(dir)
+	file, err := config.ReadFile(dir)
+	if err != nil {
+		t.Fatalf("the example documents do not read: %v", err)
+	}
+	readers, err := file.Build(nil, nil)
 	if err != nil {
 		t.Fatalf("the example documents do not load: %v", err)
 	}

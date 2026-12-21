@@ -139,7 +139,7 @@ func extraction(parseID, name string, token int64, index, schema, progress strin
 		panic(err)
 	}
 	return tasks.Claim{
-		Parse: parseID, Task: tasks.ExtractID(name), Kind: tasks.Extract, Token: token, Group: "acme", Reader: "stub",
+		Parse: parseID, Task: "extract-" + name, Kind: tasks.Extract, Token: token, Group: "acme", Reader: "stub",
 		Context: tasks.Context{Owner: "alice", Index: index, Request: string(request), Progress: progress},
 	}
 }

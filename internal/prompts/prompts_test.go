@@ -218,15 +218,16 @@ func TestEveryPromptIsAFileAndEveryFileIsAPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(found) != len(Names()) {
-		t.Fatalf("%d template files, %d prompts named: %v, %v", len(found), len(Names()), found, Names())
+	names := []string{PageName, ExtractName, FigureName}
+	if len(found) != len(names) {
+		t.Fatalf("%d template files, %d prompts named: %v, %v", len(found), len(names), found, names)
 	}
 	// A template comment is not sent: no rendering holds one.
 	rendered := map[string]string{}
 	rendered[PageName], _ = Page(page(func(d *PageData) { d.Languages = []string{"de"} }))
 	rendered[ExtractName], _ = Extract(ExtractData{Citations: true, Instructions: "x", Schema: "{}", Previous: "r", Problems: []string{"p"}, Text: "t"})
 	rendered[FigureName], _ = Figure(FigureData{Types: figureTypes, Caption: "c", Languages: []string{"de"}})
-	for _, name := range Names() {
+	for _, name := range names {
 		source, err := Source(name)
 		onDisk, readErr := os.ReadFile(name + ".tmpl")
 		if err != nil || readErr != nil || source != string(onDisk) || !strings.Contains(source, "SPDX-License-Identifier") {
@@ -247,7 +248,7 @@ func TestEveryPromptIsAFileAndEveryFileIsAPrompt(t *testing.T) {
 
 func TestAVersionNamesWhatIsAsked(t *testing.T) {
 	short := regexp.MustCompile(`^[0-9a-f]{12}$`)
-	asked, extract := PageVersion(page(nil)), ExtractVersion()
+	asked, extract := PageVersion(page(nil)), version(ExtractName)
 	if !short.MatchString(asked) || !short.MatchString(extract) || asked == extract {
 		t.Fatalf("versions %q and %q", asked, extract)
 	}

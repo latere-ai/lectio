@@ -42,8 +42,8 @@ func TestTheLoopClaimsRunsAndSettles(t *testing.T) {
 	}
 	stop := b.run()
 	eventually(t, "6 tasks were settled", func() bool { return len(b.store.settles()) == 6 })
-	if err := b.w.Ready(); err != nil || b.w.ID() != "wrk_1" || b.w.Abandoned() != 0 {
-		t.Fatalf("a worker that exchanges is not ready: %v, id %q", err, b.w.ID())
+	if err := b.w.Ready(); err != nil || b.registration() != "wrk_1" {
+		t.Fatalf("a worker that exchanges is not ready: %v, id %q", err, b.registration())
 	}
 	for _, s := range b.store.settles() {
 		if s.Outcome != tasks.Done || s.Output == "" {
@@ -92,7 +92,7 @@ func TestTheLoopClaimsRunsAndSettles(t *testing.T) {
 			t.Fatalf("exchange %d arrived %v after the answer before the last one, under the flush interval of %v", i, gap, b.w.Flush)
 		}
 	}
-	if b.w.ID() != "" || b.w.Ready() == nil {
+	if b.registration() != "" || b.w.Ready() == nil {
 		t.Fatal("a worker that stopped still holds a registration")
 	}
 }
@@ -178,10 +178,7 @@ func TestAWorkerTheFleetGaveUpRegistersAgain(t *testing.T) {
 	}
 	stop := b.run()
 	<-g.entered
-	eventually(t, "the worker registered again", func() bool { return b.w.ID() == "wrk_2" })
-	if b.w.Abandoned() != 1 {
-		t.Fatalf("the worker counts %d times it was given up", b.w.Abandoned())
-	}
+	eventually(t, "the worker registered again", func() bool { return b.registration() == "wrk_2" })
 	eventually(t, "the worker runs nothing again", func() bool {
 		seen := b.store.seen()
 		return seen[len(seen)-1].Idle
@@ -315,7 +312,7 @@ func TestAStoppingWorkerSettlesWhatFinishesAndReturnsTheRest(t *testing.T) {
 	never.store.refuse = 1 << 30
 	stop = never.run()
 	time.Sleep(20 * time.Millisecond)
-	if err := stop(); err != nil || never.w.ID() != "" || len(never.store.seen()) != 0 {
+	if err := stop(); err != nil || never.registration() != "" || len(never.store.seen()) != 0 {
 		t.Fatalf("a worker that never registered stopped with %v after %d exchanges", err, len(never.store.seen()))
 	}
 }

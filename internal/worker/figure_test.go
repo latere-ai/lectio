@@ -45,7 +45,7 @@ func (b *bench) illustrated() {
 // the page stored under the key.
 func described(ref string, token int64, page, reuse string) tasks.Claim {
 	return tasks.Claim{
-		Parse: "prs_a", Task: tasks.FigureID(ref), Kind: tasks.Figure, Token: token, Group: "acme", Reader: "stub",
+		Parse: "prs_a", Task: "figure-" + ref, Kind: tasks.Figure, Token: token, Group: "acme", Reader: "stub",
 		Context: tasks.Context{Owner: "alice", Languages: []string{"de"}, Figure: &tasks.FigureAsk{Page: page, Reuse: reuse}},
 	}
 }

@@ -511,20 +511,6 @@ func Stub() Readers {
 	}
 }
 
-// Load reads the documents at path, a file or a directory of .yaml, .yml
-// and .json files, and builds them. Everything must hold: a document of an
-// unknown kind or version, a member a spec does not have, a reader that
-// cannot be built, a name used twice, and a chain that names a reader that
-// is not there are each an error, and nothing is returned. A configuration
-// that half loads would read pages with a model nobody chose.
-func Load(path string) (Readers, error) {
-	f, err := ReadFile(path)
-	if err != nil {
-		return Readers{}, err
-	}
-	return f.Build(nil, nil)
-}
-
 // ReadFile reads the documents at path, a file or a directory of .yaml,
 // .yml and .json files read in name order, without building them: a
 // document of an unknown kind or version, a name used twice and a second
