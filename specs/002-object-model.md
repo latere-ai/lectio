@@ -341,10 +341,9 @@ Built:
   kept for reuse, and the run that describes a parse's figures. It
   holds everything in the process and nothing survives a restart.
 - `internal/blob`: the object store behind one interface, put, get,
-  delete and list by prefix, with three implementations held to one
-  conformance suite: memory, a local directory that several processes
-  on one machine may share, and an S3 bucket over the shared client. The
-  suite runs against a fake S3 server on every run and against a real
+  delete and list by prefix, with two implementations held to one
+  conformance suite: memory, for tests, and an S3 bucket over the
+  shared client. The suite runs against a fake S3 server on every run and against a real
   one in a container where a container runtime answers. The key layout
   of the table above is `internal/blob/keys.go`. Three keys carry more
   than the first draft of the table gave them. A source's key ends in

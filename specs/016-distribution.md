@@ -48,7 +48,7 @@ reader/layout/            the adapter for a layout engine behind its own HTTP co
 reader/stub/              a deterministic reader and extractor that make no call
 internal/access/          who is calling and who decides: the verifier, the authorizer client, the owner policy
 internal/assemble/        the document-wide passes and the views
-internal/blob/            the object store: memory, a local directory, an S3 bucket; the key layout
+internal/blob/            the object store: memory for tests, an S3 bucket; the key layout
 internal/config/          settings from the environment; Reader and Policy documents
 internal/convert/         conversion: the client a pipeline converts through, and the sidecar's service
 internal/durable/         the API's backend over the task store and the object store
@@ -593,8 +593,7 @@ Remaining:
   `make live-convert`, which converts a fixture of each converted
   format through a running sidecar, and `make live-quality`, which
   reads the quality corpus and scores it. No workflow runs them.
-- `LECTIO_DEV` holds page images in memory. The local directory for
-  objects exists in `internal/blob` and no setting selects it.
+- `LECTIO_DEV` holds page images in memory.
 - `GET /healthz` stays on the public listener. The object store is not
   part of readiness yet ([[015-observability]]).
 

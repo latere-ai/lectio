@@ -21,11 +21,10 @@ import (
 )
 
 // One suite holds every implementation to the same behavior: the store in
-// memory, the store over a directory, and the store over S3, which runs
-// against an S3 endpoint in this process and against a real server in a
-// container. Where no container runtime answers, the run against the real
-// server skips and says so; the endpoint in this process carries the suite
-// on every machine.
+// memory and the store over S3, which runs against an S3 endpoint in this
+// process and against a real server in a container. Where no container
+// runtime answers, the run against the real server skips and says so; the
+// endpoint in this process carries the suite on every machine.
 
 // TestMain removes the container this binary started, whatever the suite
 // did.
@@ -38,9 +37,6 @@ func TestMain(m *testing.M) { testservers.Main(m) }
 func TestEveryStoreBehavesTheSame(t *testing.T) {
 	t.Run("memory", func(t *testing.T) {
 		conform(t, func(*testing.T) blob.Store { return blob.NewMemory() })
-	})
-	t.Run("dir", func(t *testing.T) {
-		conform(t, func(t *testing.T) blob.Store { return openDir(t, t.TempDir()) })
 	})
 	t.Run("s3", func(t *testing.T) {
 		conform(t, func(t *testing.T) blob.Store {
@@ -73,16 +69,6 @@ func TestEveryStoreBehavesTheSame(t *testing.T) {
 			return store
 		})
 	})
-}
-
-// openDir opens the store over a directory.
-func openDir(t *testing.T, root string) *blob.Dir {
-	t.Helper()
-	store, err := blob.NewDir(root)
-	if err != nil {
-		t.Fatalf("opening the store over %s: %v", root, err)
-	}
-	return store
 }
 
 // openFake starts an S3 endpoint in this process and opens the store on it.

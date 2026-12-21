@@ -190,9 +190,8 @@ flowchart TB
 Go, with no cgo. `latere.ai/x/pkg` for the JWT verifier, the authorizer
 contract, embedded migrations, the S3 client, telemetry, retry and
 health probes. Postgres 16 or later. Any S3-compatible object store.
-A memory store and a local-directory object store exist for tests and
-for a one-process development run; neither is durable and `lectiod`
-says so at start.
+A store in memory serves the one-process development run; it is not
+durable, and `lectiod` says so at start.
 
 ## Implementation status
 

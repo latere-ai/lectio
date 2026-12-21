@@ -6,10 +6,9 @@
 // the working copies, the page images, the page results and the document
 // indexes of specs/002-object-model.md, under the keys of keys.go.
 //
-// Three implementations stand behind one interface. Memory keeps the objects
-// in the process, for a development server and for tests. Dir keeps them as
-// files under a directory that several processes on one machine may share.
-// S3 keeps them in a bucket, which is what a deployment runs on.
+// Two implementations stand behind one interface. Memory keeps the objects
+// in the process, for tests. S3 keeps them in a bucket, which is what a
+// deployment runs on.
 //
 // The store knows nothing of parses or pages, and it offers no conditional
 // write: two writers of one key leave the bytes of the one that wrote last.
@@ -39,8 +38,7 @@ const MaxKeyBytes = 1024
 //
 // Every method refuses a key that ValidKey refuses. One shape of key is valid
 // and still not portable: a key that is also the directory of another, as a
-// and a/b are. Memory keeps both, and a file system and some S3 servers
-// refuse the second, so the key layout never makes such a pair.
+// and a/b are. Memory keeps both, and some S3 servers refuse the second, so the key layout never makes such a pair.
 type Store interface {
 	// Put writes data under key, replacing what was there. An empty
 	// contentType takes DefaultContentType. The store keeps a copy: the
