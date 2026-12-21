@@ -22,6 +22,9 @@ refused before it is pushed.
   was lost, keeps its bytes and is answered with the file.
 - An upload of bytes whose earlier file is removed at that moment is stored as
   a new file, and is no longer answered `file_not_found`.
+- An extraction keeps a null wherever the schema allows it. A nullable member
+  that the schema describes through `$ref`, a choice or a combination was
+  dropped, and the field failed as missing it.
 
 ## v0.11.1 - 2026-12-11
 

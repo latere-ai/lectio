@@ -562,6 +562,45 @@ func TestAValueTheDocumentDoesNotStateIsLeftOut(t *testing.T) {
 	}
 }
 
+// A null is kept wherever the caller's schema has a place for it, however
+// the schema says so: through a reference, a choice or a combination, at
+// any depth. Where it has none, the member is left out.
+func TestANullIsKeptWhereTheSchemaHasAPlaceForIt(t *testing.T) {
+	const defs = `"$defs":{
+		"party":{"type":"object","required":["vat"],"properties":{"vat":{"type":["string","null"]},"name":{"type":"string"},"parent":{"$ref":"#/$defs/party"}}},
+		"code":{"anyOf":[{"type":"string"},{"type":"null"}]},
+		"loop":{"$ref":"#/$defs/loop"},
+		"a/b":{"type":"object","properties":{"c":{"$ref":"#/$defs/code"}}}
+	}`
+	for name, tc := range map[string]struct{ properties, data, want string }{
+		"a reference":              {`"seller":{"$ref":"#/$defs/party"}`, `{"seller":{"vat":null,"name":null}}`, `{"seller":{"vat":null}}`},
+		"a list of references":     {`"sellers":{"type":"array","items":{"$ref":"#/$defs/party"}}`, `{"sellers":[{"vat":null,"name":null}]}`, `{"sellers":[{"vat":null}]}`},
+		"a choice of references":   {`"seller":{"anyOf":[{"$ref":"#/$defs/party"},{"type":"null"}]}`, `{"seller":{"vat":null,"name":null}}`, `{"seller":{"vat":null}}`},
+		"a combination":            {`"seller":{"description":"who sells","allOf":[{"$ref":"#/$defs/party"}]}`, `{"seller":{"vat":null,"name":null}}`, `{"seller":{"vat":null}}`},
+		"a reference to a choice":  {`"code":{"$ref":"#/$defs/code"}`, `{"code":null}`, `{"code":null}`},
+		"a reference to an object": {`"seller":{"$ref":"#/$defs/party"}`, `{"seller":null}`, `{}`},
+		"a schema inside itself":   {`"seller":{"$ref":"#/$defs/party"}`, `{"seller":{"parent":{"parent":null,"vat":null}}}`, `{"seller":{"parent":{"vat":null}}}`},
+		"a name that is escaped":   {`"x":{"$ref":"#/$defs/a~1b"}`, `{"x":{"c":null}}`, `{"x":{"c":null}}`},
+		"a reference to itself":    {`"x":{"$ref":"#/$defs/loop"}`, `{"x":null}`, `{"x":null}`},
+		"a reference to nothing":   {`"x":{"$ref":"#/$defs/none"},"y":{"$ref":"#here"}`, `{"x":null,"y":null}`, `{"x":null,"y":null}`},
+		"a listed null":            {`"x":{"enum":["a",null]},"y":{"const":null},"z":{"enum":["a"]}`, `{"x":null,"y":null,"z":null}`, `{"x":null,"y":null}`},
+		"a member of any type":     {`"x":{"description":"anything"},"y":true`, `{"x":null,"y":null}`, `{"x":null,"y":null}`},
+		"a member nobody named":    {`"x":{"type":"string"}`, `{"x":null,"other":null,"more":{"deep":null}}`, `{"more":{}}`},
+	} {
+		var schema, data any
+		if err := json.Unmarshal([]byte(`{"type":"object","properties":{`+tc.properties+`},`+defs+`}`), &schema); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if err := json.Unmarshal([]byte(tc.data), &data); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got, err := json.Marshal(dropNulls(data, schema), json.Deterministic(true))
+		if err != nil || string(got) != tc.want {
+			t.Errorf("%s: %s of %s, want %s: %v", name, got, tc.data, tc.want, err)
+		}
+	}
+}
+
 func TestTheEnforcedSchemaLetsEveryMemberBeNull(t *testing.T) {
 	var callers any
 	if err := json.Unmarshal([]byte(`{

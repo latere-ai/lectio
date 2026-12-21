@@ -9,6 +9,7 @@ import (
 	"encoding/json/v2"
 	"maps"
 	"slices"
+	"strings"
 
 	"latere.ai/x/lectio/internal/prompts"
 	"latere.ai/x/lectio/reader"
@@ -195,24 +196,105 @@ func admitsNull(node map[string]any) bool {
 // dropNulls removes from data the object members that are null where the
 // caller's schema has no place for a null.
 func dropNulls(data, schema any) any {
-	node, _ := schema.(map[string]any)
+	return dropFrom(data, schema, spelled(schema, schema))
+}
+
+// dropFrom is dropNulls of a value inside the data. nodes are what the
+// schema says of the value.
+func dropFrom(data, root any, nodes []map[string]any) any {
 	switch v := data.(type) {
 	case map[string]any:
-		props, _ := node["properties"].(map[string]any)
 		for name, member := range v {
-			prop, _ := props[name].(map[string]any)
-			if member == nil {
-				if prop == nil || !admitsNull(prop) {
-					delete(v, name)
+			var said []any
+			for _, node := range nodes {
+				props, _ := node["properties"].(map[string]any)
+				if prop, ok := props[name]; ok {
+					said = append(said, prop)
 				}
-				continue
 			}
-			v[name] = dropNulls(member, props[name])
+			of := spelled(root, said...)
+			switch {
+			case member != nil:
+				v[name] = dropFrom(member, root, of)
+			case len(said) == 0 || !placesNull(of):
+				delete(v, name)
+			}
 		}
 	case []any:
+		var said []any
+		for _, node := range nodes {
+			said = append(said, node["items"])
+		}
+		of := spelled(root, said...)
 		for i, item := range v {
-			v[i] = dropNulls(item, node["items"])
+			v[i] = dropFrom(item, root, of)
 		}
 	}
 	return data
+}
+
+// placesNull reports whether the nodes that describe a value leave a place
+// for a null: one of them allows it, or none says what the value is. Where
+// that is in doubt the null is kept, and the caller's validator judges it.
+func placesNull(nodes []map[string]any) bool {
+	told := false
+	for _, node := range nodes {
+		enum, listed := node["enum"].([]any)
+		constant, fixed := node["const"]
+		_, typed := node["type"]
+		if admitsNull(node) || slices.Contains(enum, nil) || (fixed && constant == nil) {
+			return true
+		}
+		told = told || listed || fixed || typed
+	}
+	return !told
+}
+
+// spelled returns the nodes that together say what a value of the schemas
+// may be: each schema, what its reference names, and what it combines or
+// offers a choice of. A reference is followed once, so a schema that holds
+// itself ends.
+func spelled(root any, schemas ...any) []map[string]any {
+	var nodes []map[string]any
+	followed := map[string]bool{}
+	var add func(any)
+	add = func(schema any) {
+		node, ok := schema.(map[string]any)
+		if !ok {
+			return
+		}
+		nodes = append(nodes, node)
+		if ref, ok := node["$ref"].(string); ok && !followed[ref] {
+			followed[ref] = true
+			add(named(root, ref))
+		}
+		for _, key := range []string{"anyOf", "oneOf", "allOf"} {
+			parts, _ := node[key].([]any)
+			for _, part := range parts {
+				add(part)
+			}
+		}
+	}
+	for _, schema := range schemas {
+		add(schema)
+	}
+	return nodes
+}
+
+// named returns the schema a reference names by its place in root, as
+// "#/$defs/party", or nil for a reference of another form.
+func named(root any, ref string) any {
+	pointer, ok := strings.CutPrefix(ref, "#")
+	if !ok || (pointer != "" && pointer[0] != '/') {
+		return nil
+	}
+	at := root
+	for i, key := range strings.Split(pointer, "/") {
+		if i == 0 {
+			continue
+		}
+		node, _ := at.(map[string]any)
+		at = node[strings.NewReplacer("~1", "/", "~0", "~").Replace(key)]
+	}
+	return at
 }
