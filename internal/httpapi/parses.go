@@ -448,15 +448,10 @@ func (s *Server) listParses(w http.ResponseWriter, r *http.Request, c call) erro
 		}
 		filter.Labels[k] = v
 	}
-	limit := defaultLimit
-	if raw := q.Get("limit"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 1 || n > maxLimit {
-			return invalid("limit", "limit is from 1 to %d", maxLimit)
-		}
-		limit = n
+	limit, cursor, err := pageOf(r)
+	if err != nil {
+		return err
 	}
-
 	d, err := s.allowed(r, c, access.Parses())
 	if err != nil {
 		return err
@@ -467,7 +462,7 @@ func (s *Server) listParses(w http.ResponseWriter, r *http.Request, c call) erro
 	}{Parses: []parseView{}}
 	owners, filter, none := narrowed(filter, d.Filter)
 	if !none {
-		found, more, err := s.Backend.Parses(r.Context(), owners, filter, q.Get("cursor"), limit)
+		found, more, err := s.Backend.Parses(r.Context(), owners, filter, cursor, limit)
 		if err != nil {
 			return err
 		}

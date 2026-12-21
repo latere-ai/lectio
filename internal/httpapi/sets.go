@@ -126,15 +126,8 @@ func (s *Server) listSets(w http.ResponseWriter, r *http.Request, c call) error 
 		Sets       []setView `json:"sets"`
 		NextCursor string    `json:"next_cursor,omitempty"`
 	}{Sets: []setView{}}
-	var owners []string
-	none := false
-	if by := d.Filter; by != nil {
-		if by.Owners != nil {
-			owners = slices.Clone(by.Owners)
-			none = len(owners) == 0
-		}
-		none = none || len(by.Labels) > 0
-	}
+	// A set carries no labels, so a filter by labels leaves none.
+	owners, none := ranging("", d.Filter)
 	if !none {
 		found, more, err := s.Backend.Sets(r.Context(), owners, r.URL.Query().Get("name"), cursor, limit)
 		if err != nil {

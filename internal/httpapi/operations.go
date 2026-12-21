@@ -49,8 +49,8 @@ type usageView struct {
 // ranging lays the filter of an allow over the one owner, or the one
 // group, a read names. list is whom the read then ranges over, nil for
 // everyone, and none says nobody is left: the filter lists nobody, lists
-// others than the one named, or narrows by labels, which neither a meter
-// nor a queue carries.
+// others than the one named, or narrows by labels, which a meter, a queue
+// and a set do not carry.
 func ranging(named string, by *authz.Filter) (list []string, none bool) {
 	if named != "" {
 		list = []string{named}
