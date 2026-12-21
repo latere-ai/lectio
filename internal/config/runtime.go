@@ -186,14 +186,8 @@ func (f File) CheckReader(name string, spec []byte) error {
 // extract chain may be empty, as the file's may: a figure or a field is
 // then described or extracted only by the reader its request names.
 func (f File) CheckPolicy(added []Added, policy []byte) error {
-	r, err := f.Build(added, policy)
-	if err != nil {
-		return err
-	}
-	if len(r.Chain) == 0 {
-		return errors.New("the read chain names no reader")
-	}
-	return nil
+	_, err := f.Build(added, policy)
+	return err
 }
 
 // ReservedName is no reader's name: an authorizer is asked about the
