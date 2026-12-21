@@ -538,6 +538,12 @@ func (d *docx) table(m *markup) ([]document.Block, error) {
 		// down maps a grid column to the cell a vertical merge in that
 		// column continues, as an index into cells.
 		down = map[int]int{}
+		// merged is the text of a cell that a row below it added to, by
+		// the cell's index: it is written to the cell once, at the end.
+		merged = map[int]*strings.Builder{}
+		// read is how many of the table's cells were charged as they
+		// were read.
+		read int
 	)
 	for in := m.open; m.open >= in; {
 		tok, err := m.next()
@@ -564,15 +570,26 @@ func (d *docx) table(m *markup) ([]document.Block, error) {
 				return nil, err
 			}
 			if row.deleted {
+				d.p.cells -= int64(len(row.cells))
 				continue
 			}
+			read += len(row.cells)
 			col := row.before
 			for _, c := range row.cells {
 				figures += c.figures
 				if at, continues := down[col]; continues && c.merge == "continue" {
 					cells[at].RowSpan = max(cells[at].RowSpan, 1) + 1
 					if c.text != "" {
-						cells[at].Text = strings.TrimPrefix(cells[at].Text+"\n"+c.text, "\n")
+						all := merged[at]
+						if all == nil {
+							all = &strings.Builder{}
+							all.WriteString(cells[at].Text)
+							merged[at] = all
+						}
+						if all.Len() > 0 {
+							all.WriteByte('\n')
+						}
+						all.WriteString(c.text)
 					}
 					col += c.span
 					continue
@@ -593,9 +610,15 @@ func (d *docx) table(m *markup) ([]document.Block, error) {
 		}
 	}
 
+	for at, all := range merged {
+		cells[at].Text = all.String()
+	}
+
 	var out []document.Block
 	if len(cells) > 0 {
-		if err := d.p.charge(int64(rows)*int64(cols), 0); err != nil {
+		// Every cell that was read is one of the table's positions; the
+		// positions no cell of its own holds are charged here.
+		if err := d.p.charge(int64(rows)*int64(cols)-int64(read), 0); err != nil {
 			return nil, err
 		}
 		out = append(out, tableOf(rows, cols, cells))
@@ -606,7 +629,8 @@ func (d *docx) table(m *markup) ([]document.Block, error) {
 	return out, nil
 }
 
-// row reads one row of a table.
+// row reads one row of a table. Each cell is charged as it is read, so a
+// row is held no further than the bound.
 func (d *docx) row(m *markup) (tableRow, error) {
 	var row tableRow
 	for in := m.open; m.open >= in; {
@@ -635,6 +659,7 @@ func (d *docx) row(m *markup) (tableRow, error) {
 			var cell tableCell
 			if cell, err = d.cell(m); err == nil {
 				row.cells = append(row.cells, cell)
+				err = d.p.charge(1, 0)
 			}
 		}
 		if err != nil {

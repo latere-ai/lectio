@@ -11,6 +11,8 @@ refused before it is pushed.
 - **A text, Markdown or CSV file is held to the limits a Word or Excel file
   already had:** 500,000 blocks, and 1,048,576 cells counted as rows times
   columns. A file past them fails with `file_too_large`.
+- A Word table past the limit on cells is refused as it is read, and one with
+  a cell merged down many rows is read in time that grows with its text.
 
 ## v0.11.1 - 2026-12-11
 

@@ -260,6 +260,61 @@ func TestATableKeepsItsCellsSpansAndHeaderRows(t *testing.T) {
 	}
 }
 
+// The cells of a table are counted as they are read, so a table past the
+// bound is refused before all of it is held. A row a tracked change deleted
+// is no part of the count.
+func TestATablePastTheBoundIsRefusedAsItIsRead(t *testing.T) {
+	wide := docxOf(t, `<w:tbl><w:tr>`+strings.Repeat(`<w:tc/>`, 2<<20)+`</w:tr></w:tbl>`)
+	var err error
+	spent := allocated(func() { _, err = readDOCX(context.Background(), wide, limits) })
+	if fault.CodeOf(err) != fault.FileTooLarge || !strings.Contains(fault.DetailOf(err), "cells") {
+		t.Fatalf("a row of 2,097,152 cells: %v", err)
+	}
+	if most := uint64(1 << 30); spent > most {
+		t.Fatalf("%d MiB allocated before the table was refused, over %d", spent>>20, most>>20)
+	}
+
+	few := limits
+	few.cells = 6
+	row := `<w:tr>` + strings.Repeat(cellOf("", para("", "x")), 3) + `</w:tr>`
+	deleted := `<w:tr><w:trPr><w:del w:id="1"/></w:trPr>` + strings.Repeat(cellOf("", para("", "x")), 3) + `</w:tr>`
+	for name, tc := range map[string]struct {
+		body    string
+		refused bool
+	}{
+		"at the bound":               {`<w:tbl>` + row + deleted + row + `</w:tbl>`, false},
+		"two tables at the bound":    {`<w:tbl>` + row + `</w:tbl><w:tbl>` + row + `</w:tbl>`, false},
+		"one row over":               {`<w:tbl>` + row + row + row + `</w:tbl>`, true},
+		"over by a row of one cell":  {`<w:tbl>` + row + row + `<w:tr>` + cellOf("", para("", "x")) + `</w:tr></w:tbl>`, true},
+		"over together":              {`<w:tbl>` + row + `</w:tbl><w:tbl>` + row + row + `</w:tbl>`, true},
+		"over by its empty position": {`<w:tbl>` + row + row + `<w:tr><w:trPr><w:gridBefore w:val="3"/></w:trPr></w:tr></w:tbl>`, true},
+	} {
+		if _, err := readDOCX(context.Background(), docxOf(t, tc.body), few); (fault.CodeOf(err) == fault.FileTooLarge) != tc.refused || (err != nil) != tc.refused {
+			t.Errorf("%s: err = %v, refused should be %v", name, err, tc.refused)
+		}
+	}
+}
+
+// A cell merged down many rows costs the text of its rows once.
+func TestAMergedCellCostsItsTextOnce(t *testing.T) {
+	const rows = 20_000
+	merged := docxOf(t, `<w:tbl><w:tr>`+cellOf(`<w:vMerge w:val="restart"/>`, para("", "aaaaaaaa"))+`</w:tr>`+
+		strings.Repeat(`<w:tr>`+cellOf(`<w:vMerge/>`, para("", "aaaaaaaa"))+`</w:tr>`, rows-1)+`</w:tbl>`)
+	var pages []document.Page
+	var err error
+	spent := allocated(func() { pages, err = readDOCX(context.Background(), merged, limits) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	cells := pages[0].Blocks[0].Table.Cells
+	if want := strings.Repeat("aaaaaaaa\n", rows-1) + "aaaaaaaa"; len(cells) != 1 || cells[0].RowSpan != rows || cells[0].Text != want {
+		t.Fatalf("%d cells, the first over %d rows with %d bytes", len(cells), cells[0].RowSpan, len(cells[0].Text))
+	}
+	if most := uint64(256 << 20); spent > most {
+		t.Fatalf("%d MiB allocated for %d rows, over %d", spent>>20, rows, most>>20)
+	}
+}
+
 func TestFiguresTextBoxesAndNotes(t *testing.T) {
 	const drawingNS = `xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"`
 	body := `<w:p ` + drawingNS + `><w:r><w:t>A picture:</w:t></w:r>` +
