@@ -233,16 +233,23 @@ func KindOf(label string) (kind document.Kind, ok bool) {
 	return document.KindText, false
 }
 
+// maxPositions is how many positions a table read from markup may have,
+// rows times columns, and how many its cells may cover together. No page
+// prints a table this large, and a reader that writes one is not to be
+// believed: every position costs memory here and in each view of the table.
+const maxPositions = 1 << 16
+
 // TableFromHTML reads a table's structure from its markup: the cells with
-// their row, column, spans, and text, and the table's size. ok is false
-// when the markup holds no cell.
+// their row, column, spans, and text, and the table's size. A span that
+// would take the table past maxPositions is not kept. ok is false when the
+// markup holds no cell, or a table past that size without such a span.
 func TableFromHTML(markup string) (table *document.Table, ok bool) {
 	if strings.TrimSpace(markup) == "" {
 		return nil, false
 	}
 	table = &document.Table{}
 	taken := map[[2]int]bool{}
-	row, col := -1, 0
+	row, col, covered := -1, 0, 0
 	var cell *document.Cell
 	var text strings.Builder
 
@@ -278,6 +285,16 @@ func TableFromHTML(markup string) (table *document.Table, ok bool) {
 					col++
 				}
 				rowSpan, colSpan := spans(z, hasAttr)
+				fits := func() bool {
+					rows, cols := max(table.Rows, row+rowSpan), max(table.Cols, col+colSpan)
+					return rows*cols <= maxPositions && covered+rowSpan*colSpan <= maxPositions
+				}
+				if !fits() {
+					if rowSpan, colSpan = 1, 1; !fits() {
+						return nil, false
+					}
+				}
+				covered += rowSpan * colSpan
 				cell = &document.Cell{Row: row, Col: col, Header: string(name) == "th"}
 				if rowSpan > 1 {
 					cell.RowSpan = rowSpan
@@ -317,7 +334,7 @@ func TableFromHTML(markup string) (table *document.Table, ok bool) {
 
 // spans reads rowspan and colspan from the tag the tokenizer is on. A span
 // that is missing, not a number, or below 1 is 1; one beyond a bound is the
-// bound, so a hostile span cannot make the table arbitrarily large.
+// bound, which is more than a page prints.
 func spans(z *html.Tokenizer, hasAttr bool) (rowSpan, colSpan int) {
 	const bound = 1000
 	rowSpan, colSpan = 1, 1

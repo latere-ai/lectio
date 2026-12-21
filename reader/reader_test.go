@@ -13,6 +13,7 @@ import (
 	"math"
 	"net/http"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -277,6 +278,47 @@ func TestTableFromHTML(t *testing.T) {
 	bare, ok := TableFromHTML("<td>lonely</td>")
 	if !ok || bare.Rows != 1 || bare.Cells[0].Text != "lonely" {
 		t.Fatalf("a cell outside a row is in row 0: %+v", bare)
+	}
+}
+
+// A table has a bounded size whatever its cells say they span. A span that
+// would take it past the bound is not kept, and the cell is; a table that
+// is past the bound without one has no structure, and its block keeps the
+// text the reader gave.
+func TestATablesSizeIsBounded(t *testing.T) {
+	wide := `<td rowspan="1000" colspan="1000">a</td>`
+	stairs := strings.Builder{}
+	for n := 200; n > 0; n-- {
+		stairs.WriteString("<tr>" + strings.Repeat("<td>a</td>", n) + `<td rowspan="200" colspan="200">b</td></tr>`)
+	}
+	for name, markup := range map[string]string{
+		"side by side":      "<table><tr>" + strings.Repeat(wide, 8) + "</tr></table>",
+		"one below another": "<table>" + strings.Repeat("<tr>"+wide+"</tr>", 8) + "</table>",
+		"overlapping":       "<table>" + stairs.String() + "</table>",
+	} {
+		var table *document.Table
+		var ok bool
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		table, ok = TableFromHTML(markup)
+		runtime.ReadMemStats(&after)
+		if !ok || len(table.Cells) != strings.Count(markup, "<td") {
+			t.Fatalf("%s: every cell is kept: ok = %v, table = %+v", name, ok, table)
+		}
+		if table.Rows*table.Cols > maxPositions {
+			t.Errorf("%s: %d rows by %d columns, over %d positions", name, table.Rows, table.Cols, maxPositions)
+		}
+		if spent, most := after.TotalAlloc-before.TotalAlloc, uint64(64<<20); spent > most {
+			t.Errorf("%s: %d bytes allocated for %d of markup, over %d", name, spent, len(markup), most)
+		}
+	}
+
+	ragged := "<table><tr>" + strings.Repeat("<td>a</td>", 2000) + "</tr>" + strings.Repeat("<tr><td>a</td></tr>", 2000) + "</table>"
+	if table, ok := TableFromHTML(ragged); ok {
+		t.Fatalf("a table of %d rows by %d columns has a structure", table.Rows, table.Cols)
+	}
+	if got := Normalize([]Raw{{Label: "Table", Text: ragged}}, Grid{1000, 1000}); len(got) != 1 || got[0].Table != nil || got[0].Text != ragged {
+		t.Fatal("a table past the bound keeps the text it was given and has no structure")
 	}
 }
 

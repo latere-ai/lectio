@@ -14,6 +14,8 @@ refused before it is pushed.
 - A Word table past the limit on cells is refused as it is read, and one with
   a cell merged down many rows is read in time that grows with its text.
 - A large table with few cells is written as Markdown one row at a time.
+- A table a reader returns as markup has at most 65,536 positions, rows times
+  columns. A span that would take it past them is dropped, and its cell stays.
 
 ## v0.11.1 - 2026-12-11
 
