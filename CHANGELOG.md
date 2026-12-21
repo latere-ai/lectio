@@ -40,6 +40,9 @@ refused before it is pushed.
   itself when that parse is canceled.
 - Joining the lists of a long extraction takes time in step with the number of
   items.
+- A token issuer that is slow or down no longer holds up requests. Tokens are
+  checked with the keys at hand while they are fetched again, and a token
+  signed with a new key waits for that fetch and is accepted.
 
 ## v0.11.1 - 2026-12-11
 
