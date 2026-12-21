@@ -159,6 +159,7 @@ These are not settings. No variable changes them, and they are listed so that no
 | A start waits at most 15s for the issuers' keys and the authorizer's probe. A readiness check is given 2s. | `lectiod` start and the internal listener. |
 | A fetch follows at most 5 redirects, takes `https` only, and is given 1 minute with 10s to connect. | A source URL. |
 | A submit may hold its answer for at most 60 seconds with `Prefer: wait`. | The API. |
+| The files being uploaded and fetched are held in memory until they are stored. Past the first 1 MiB of each they take at most `LECTIO_MAX_FILE_BYTES` together; a file with no room waits 30s and is then `429 queue_full`. | Every process that serves the API. |
 | Logs, traces and metrics are batched and sent every 5s for traces and 30s for metrics. | Export. |
 | A header read is given 10s. | Every listener. |
 

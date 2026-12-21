@@ -5,6 +5,7 @@ package fetch
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -20,6 +21,9 @@ import (
 
 	"latere.ai/x/lectio/internal/fault"
 )
+
+// whole reads a body with no bound of its own.
+func whole(_ context.Context, body io.Reader, _ int64) ([]byte, error) { return io.ReadAll(body) }
 
 // server is a test server that counts the requests that reach it.
 func server(t *testing.T, h http.HandlerFunc) (*httptest.Server, *atomic.Int32) {
@@ -103,7 +107,7 @@ func TestFetchRefusesNonPublicAddresses(t *testing.T) {
 		"http://192.168.0.1/",
 	} {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		_, err := f.Fetch(ctx, target)
+		_, err := f.Fetch(ctx, target, whole)
 		cancel()
 		if fault.CodeOf(err) != fault.SourceUnreachable {
 			t.Errorf("%s: %v", target, err)
@@ -119,7 +123,7 @@ func TestFetchRefusesNonPublicAddresses(t *testing.T) {
 		http.Redirect(w, r, private.URL+"/file.pdf", http.StatusFound)
 	})
 	guarded := &Fetcher{AllowHTTP: true, Permit: only(public)}
-	if _, err := guarded.Fetch(context.Background(), public.URL); fault.CodeOf(err) != fault.SourceUnreachable {
+	if _, err := guarded.Fetch(context.Background(), public.URL, whole); fault.CodeOf(err) != fault.SourceUnreachable {
 		t.Errorf("a redirect to a refused address: %v", err)
 	}
 	if publicHits.Load() != 1 {
@@ -135,7 +139,7 @@ func TestFetchRefusesNonPublicAddresses(t *testing.T) {
 	host, _ := url.Parse(private.URL)
 	for _, entry := range []string{host.Hostname(), host.Host} {
 		allowed := &Fetcher{AllowHTTP: true, Allow: []string{entry}}
-		if got, err := allowed.Fetch(context.Background(), private.URL); err != nil || string(got.Data) != "secret" {
+		if got, err := allowed.Fetch(context.Background(), private.URL, whole); err != nil || string(got.Data) != "secret" {
 			t.Fatalf("allowing %s: %q, %v", entry, got.Data, err)
 		}
 	}
@@ -148,7 +152,7 @@ func TestFetchRefusesNonPublicAddresses(t *testing.T) {
 	})
 	hop, _ := url.Parse(redirecting.URL)
 	narrow := &Fetcher{AllowHTTP: true, Allow: []string{hop.Host}}
-	if _, err := narrow.Fetch(context.Background(), redirecting.URL); fault.CodeOf(err) != fault.SourceUnreachable || otherHits.Load() != 0 {
+	if _, err := narrow.Fetch(context.Background(), redirecting.URL, whole); fault.CodeOf(err) != fault.SourceUnreachable || otherHits.Load() != 0 {
 		t.Fatalf("an allowed host that redirects elsewhere: %v, %d hits", err, otherHits.Load())
 	}
 	if (&Fetcher{}).allows("no-port") || !(&Fetcher{Allow: []string{"store.internal"}}).allows("Store.Internal:9000") {
@@ -179,7 +183,7 @@ func TestFetch(t *testing.T) {
 		"/":                       {Data: []byte("root"), MediaType: "text/plain"},
 		"":                        {Data: []byte("root"), MediaType: "text/plain"},
 	} {
-		got, err := f.Fetch(context.Background(), srv.URL+target)
+		got, err := f.Fetch(context.Background(), srv.URL+target, whole)
 		if err != nil || string(got.Data) != string(want.Data) || got.Name != want.Name || got.MediaType != want.MediaType {
 			t.Errorf("%s: %+v, %v", target, got, err)
 		}
@@ -224,17 +228,17 @@ func TestFetchFailures(t *testing.T) {
 		"://":                          fault.InvalidRequest,
 		"https://exa mple.com/":        fault.InvalidRequest,
 	} {
-		if _, err := f.Fetch(context.Background(), target); fault.CodeOf(err) != want {
+		if _, err := f.Fetch(context.Background(), target, whole); fault.CodeOf(err) != want {
 			t.Errorf("%s: %v, want %s", target, err, want)
 		}
 	}
 
 	// https only, unless http is allowed.
-	if _, err := (&Fetcher{}).Fetch(context.Background(), srv.URL); fault.CodeOf(err) != fault.SourceUnreachable {
+	if _, err := (&Fetcher{}).Fetch(context.Background(), srv.URL, whole); fault.CodeOf(err) != fault.SourceUnreachable {
 		t.Errorf("http without AllowHTTP: %v", err)
 	}
 	// A file with no limit set is read whole.
-	if got, err := (&Fetcher{AllowHTTP: true, Permit: only(srv)}).Fetch(context.Background(), srv.URL+"/large"); err != nil || len(got.Data) != 200 {
+	if got, err := (&Fetcher{AllowHTTP: true, Permit: only(srv)}).Fetch(context.Background(), srv.URL+"/large", whole); err != nil || len(got.Data) != 200 {
 		t.Errorf("no limit: %d bytes, %v", len(got.Data), err)
 	}
 }
@@ -262,7 +266,7 @@ func TestFetchCarriesNoTraceToTheHostACallerChose(t *testing.T) {
 	}))
 
 	f := &Fetcher{AllowHTTP: true, Permit: only(srv)}
-	if _, err := f.Fetch(ctx, srv.URL+"/report.pdf?X-Signature=secret-in-the-query"); err != nil {
+	if _, err := f.Fetch(ctx, srv.URL+"/report.pdf?X-Signature=secret-in-the-query", whole); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"Traceparent", "Tracestate", "Baggage"} {
@@ -276,13 +280,13 @@ func TestFetchCarriesNoTraceToTheHostACallerChose(t *testing.T) {
 	refusing := &Fetcher{AllowHTTP: true}
 	for name, fetch := range map[string]func() error{
 		"refused": func() error {
-			_, err := refusing.Fetch(ctx, srv.URL+"/report.pdf?X-Signature=secret-in-the-query")
+			_, err := refusing.Fetch(ctx, srv.URL+"/report.pdf?X-Signature=secret-in-the-query", whole)
 			return err
 		},
 		"cut off": func() error {
 			gone := httptest.NewServer(http.NotFoundHandler())
 			gone.Close()
-			_, err := (&Fetcher{AllowHTTP: true, Permit: only(gone)}).Fetch(ctx, gone.URL+"/report.pdf?X-Signature=secret-in-the-query")
+			_, err := (&Fetcher{AllowHTTP: true, Permit: only(gone)}).Fetch(ctx, gone.URL+"/report.pdf?X-Signature=secret-in-the-query", whole)
 			return err
 		},
 	} {

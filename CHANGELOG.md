@@ -25,6 +25,11 @@ refused before it is pushed.
 - An extraction keeps a null wherever the schema allows it. A nullable member
   that the schema describes through `$ref`, a choice or a combination was
   dropped, and the field failed as missing it.
+- Several large files that arrive at once no longer run a server out of
+  memory. An upload of known length is held once, at its own size, and the
+  files being uploaded and fetched take at most the size of the largest file
+  together, past the first 1 MiB of each. A file with no room waits up to 30
+  seconds and is then `429 queue_full`, which can be retried.
 
 ## v0.11.1 - 2026-12-11
 

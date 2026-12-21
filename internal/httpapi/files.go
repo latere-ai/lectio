@@ -53,7 +53,7 @@ func (s *Server) createFile(w http.ResponseWriter, r *http.Request, c call) erro
 	name, declared := r.URL.Query().Get("name"), r.Header.Get("Content-Type")
 	var body io.Reader = r.Body
 	// A raw body's length is the file's. A form's length is the form's, so
-	// an upload in a form declares no size.
+	// an upload in a form declares no size, and the form's length bounds it.
 	size := max(r.ContentLength, 0)
 
 	if mediaType, _, _ := mime.ParseMediaType(declared); mediaType == "multipart/form-data" {
@@ -95,10 +95,11 @@ func (s *Server) createFile(w http.ResponseWriter, r *http.Request, c call) erro
 	if limit > 0 && size > limit {
 		return fault.New(fault.FileTooLarge, "the file is %d bytes, over the limit of %d bytes", size, limit)
 	}
-	data, err := readFile(w, body, limit)
+	data, release, err := s.readFile(r.Context(), w, body, r.ContentLength, limit)
 	if err != nil {
 		return err
 	}
+	defer release()
 	f, created, err := s.putFile(r.Context(), d.Limits.Owner, name, declared, data, d.Limits.Retention)
 	if err != nil {
 		return err
@@ -120,22 +121,49 @@ func (s *Server) maxBytes(l authorizer.Limits) int64 {
 	return s.Limits.MaxBytes
 }
 
-// readFile reads an upload up to limit bytes. Zero is no limit.
-func readFile(w http.ResponseWriter, body io.Reader, limit int64) ([]byte, error) {
+// readFile reads an upload up to limit bytes. Zero is no limit. size is the
+// most bytes the request says it has, or below zero when it does not say.
+// The caller calls release once it holds the bytes no more.
+func (s *Server) readFile(ctx context.Context, w http.ResponseWriter, body io.Reader, size, limit int64) (data []byte, release func(), err error) {
 	if limit > 0 {
-		body = http.MaxBytesReader(w, io.NopCloser(body), limit)
+		body, size = http.MaxBytesReader(w, io.NopCloser(body), limit), min(size, limit)
 	}
-	data, err := io.ReadAll(body)
+	data, release, err = s.bodies.read(ctx, body, size)
 	if _, over := errors.AsType[*http.MaxBytesError](err); over {
-		return nil, fault.New(fault.FileTooLarge, "the file is over the limit of %d bytes", limit)
+		return nil, nil, fault.New(fault.FileTooLarge, "the file is over the limit of %d bytes", limit)
+	}
+	if fault.CodeOf(err) == fault.QueueFull {
+		return nil, nil, err
 	}
 	if err != nil {
-		return nil, invalid("file", "the body stopped before its end")
+		return nil, nil, invalid("file", "the body stopped before its end")
 	}
 	if len(data) == 0 {
-		return nil, invalid("file", "the body is empty")
+		release()
+		return nil, nil, invalid("file", "the body is empty")
 	}
-	return data, nil
+	return data, release, nil
+}
+
+// fetchFile gets the file at a URL and stores it as the owner's, kept for
+// retention.
+func (s *Server) fetchFile(ctx context.Context, owner, url string, limit int64, retention time.Duration) (store.File, error) {
+	var release func()
+	got, err := s.Fetcher.Fetch(ctx, url, func(ctx context.Context, body io.Reader, size int64) (data []byte, err error) {
+		data, release, err = s.bodies.read(ctx, body, size)
+		return data, err
+	})
+	if release != nil {
+		defer release()
+	}
+	if err != nil {
+		return store.File{}, err
+	}
+	if limit > 0 && int64(len(got.Data)) > limit {
+		return store.File{}, fault.New(fault.FileTooLarge, "the file is %d bytes, over the limit of %d bytes", len(got.Data), limit)
+	}
+	file, _, err := s.putFile(ctx, owner, got.Name, got.MediaType, got.Data, retention)
+	return file, err
 }
 
 // fileRetention is how long a file that a submit fetched is kept: the

@@ -236,7 +236,7 @@ Every error has the same shape. Branch on `code`. `message` is one fixed sentenc
 | 415 | `unsupported_media_type` | The type of an upload or a fetched file is not one Lectio reads. |
 | 422 | `source_unreachable` | A URL source could not be fetched. Retryable. |
 | 422 | `capability_unsupported` | The authorizer's allow carries a limit this server does not enforce. |
-| 429 | `queue_full` | The caller's group already holds as many parses that have not ended as it may. Retryable. |
+| 429 | `queue_full` | The caller's group already holds as many parses that have not ended as it may, or a file over 1 MiB, uploaded or fetched, waited 30 seconds for other large files to finish arriving. Retryable. |
 | 500 | `internal` | Something went wrong on the server. Its detail is logged and not returned. Retryable. |
 | 501 | `not_implemented` | The route is not built in this server, as [the last section](#what-the-development-server-does-not-build) lists. |
 | 503 | `authorizer_unavailable` | The authorizer gave no decision, so the request failed closed. Retryable. |

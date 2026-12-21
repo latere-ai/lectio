@@ -79,9 +79,10 @@ paths:
       summary: Upload a file
       description: |
         The body is the file itself, with its media type in `Content-Type`,
-        or `multipart/form-data` with one part named `file`. It is stored
-        while it is hashed and never held whole in memory. Uploading bytes
-        the caller already has returns the existing file with `200`.
+        or `multipart/form-data` with one part named `file`. Uploading
+        bytes the caller already has returns the existing file with `200`.
+        Large files that arrive together wait for each other, and one that
+        waits too long is `queue_full`.
       parameters:
         - name: name
           in: query

@@ -104,6 +104,10 @@ type Server struct {
 	// takes version.Version, the value the linker stamps and the internal
 	// /version reports, so the two cannot disagree.
 	Version string
+
+	// bodies is the room for the files being uploaded and fetched. Nil
+	// takes room for one file of Limits.MaxBytes.
+	bodies *bodies
 }
 
 // call is one request being answered: who is calling, and the action its
@@ -250,6 +254,9 @@ func (s *Server) file(r *http.Request, c call) (store.File, error) {
 func (s *Server) Handler() http.Handler {
 	if s.IDs == nil {
 		s.IDs = id.NewGenerator()
+	}
+	if s.bodies == nil {
+		s.bodies = newBodies(s.Limits.MaxBytes)
 	}
 	base := strings.TrimRight(s.BasePath, "/")
 	if s.BasePath == "" {

@@ -331,14 +331,7 @@ func (s *Server) createParse(w http.ResponseWriter, r *http.Request, c call) err
 		if s.Fetcher == nil {
 			return invalid("source.url", "this server fetches no url; upload the file and name it")
 		}
-		got, err := s.Fetcher.Fetch(r.Context(), req.Source.URL)
-		if err != nil {
-			return err
-		}
-		if limit > 0 && int64(len(got.Data)) > limit {
-			return fault.New(fault.FileTooLarge, "the file is %d bytes, over the limit of %d bytes", len(got.Data), limit)
-		}
-		if file, _, err = s.putFile(r.Context(), owner, got.Name, got.MediaType, got.Data, s.fileRetention(d.Limits)); err != nil {
+		if file, err = s.fetchFile(r.Context(), owner, req.Source.URL, limit, s.fileRetention(d.Limits)); err != nil {
 			return err
 		}
 	} else {

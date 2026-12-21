@@ -196,8 +196,10 @@ func (f *Fetcher) check(u *url.URL) error {
 // Fetch gets the file at rawURL. A URL that is not one to fetch is
 // fault.InvalidRequest; a file over the limit is fault.FileTooLarge; and
 // anything that keeps the file from arriving, a refused address among
-// them, is fault.SourceUnreachable.
-func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (File, error) {
+// them, is fault.SourceUnreachable. read reads the body whole; its size is
+// what the response declares, or below zero, and an error of its own that
+// has a code is returned as it is.
+func (f *Fetcher) Fetch(ctx context.Context, rawURL string, read func(ctx context.Context, body io.Reader, size int64) ([]byte, error)) (File, error) {
 	f.init()
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -242,7 +244,10 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (File, error) {
 	if f.MaxBytes > 0 {
 		body = io.LimitReader(resp.Body, f.MaxBytes+1)
 	}
-	data, err := io.ReadAll(body)
+	data, err := read(ctx, body, resp.ContentLength)
+	if fault.CodeOf(err) == fault.QueueFull {
+		return File{}, err
+	}
 	if err != nil {
 		return File{}, fault.Wrap(fault.SourceUnreachable, err, "the file stopped arriving")
 	}

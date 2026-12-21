@@ -66,17 +66,20 @@ spec:
                   name: lectiod-authorizer
                   key: LECTIO_AUTHORIZER_TOKEN
                   optional: false
-          # The API holds no file and renders no page, so it asks for less
-          # than the base does. The request is what the Pod holds at rest:
-          # a larger one would take the room a neighbor's rollout starts
-          # its next Pod in, on nodes that have little left.
+          # The API renders no page, so it asks for less than the base
+          # does. The request is what the Pod holds at rest: a larger one
+          # would take the room a neighbor's rollout starts its next Pod
+          # in, on nodes that have little left. The memory limit is the
+          # base's: the files being uploaded and fetched are held up to the
+          # size of the largest one, 256 MiB, and the collector may let the
+          # heap grow to twice what is held.
           resources:
             requests:
               cpu: 25m
               memory: 32Mi
             limits:
               cpu: 500m
-              memory: 512Mi
+              memory: 1Gi
           volumeMounts:
             - name: internal-ca
               mountPath: /var/run/lectiod-trust
