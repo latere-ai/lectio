@@ -21,7 +21,7 @@ require (
 	golang.org/x/net v0.64.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/text v0.44.0
-	latere.ai/x/ci-gate v0.72.0
+	latere.ai/x/ci-gate v0.72.1
 	latere.ai/x/pkg v0.118.0
 )
 
