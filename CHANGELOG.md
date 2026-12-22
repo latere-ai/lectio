@@ -6,6 +6,8 @@ refused before it is pushed.
 
 ## Unreleased
 
+## v0.11.2 - 2026-12-22
+
 ### Fixed
 
 - **A text, Markdown or CSV file is held to the limits a Word or Excel file
